@@ -1,6 +1,6 @@
 ---
 name: improve
-description: "Find what is worth changing in a codebase that already works, when nobody has named a problem. Picks where to look from evidence, tries to disprove each idea, and keeps only the changes it can prove. Use for /improve, 'what should we improve', or 'find what is worth fixing in this codebase'."
+description: "Find what is worth changing in a codebase that already works, when nobody has named a problem. Picks where to look from evidence, tries to disprove each idea, and keeps only the changes it can prove. Use for /improve, 'what should we improve', 'how do we catch bugs earlier', or 'find what is worth fixing in this codebase'."
 ---
 
 # Improve
@@ -60,6 +60,7 @@ One is fine. Do not open a lens that no evidence points to.
 - [User waiting](lenses/user-waiting.md): a frequent user action that is slow or handles growing data.
 - [Running cost](lenses/running-cost.md): a bill, a usage export, growing storage, or background work.
 - [Test suite](lenses/test-suite.md): failed CI runs, slow or flaky tests, or bugs the tests missed.
+- [Earlier checks](lenses/earlier-checks.md): the same kind of bug fixed more than once, or bugs that review or users caught first.
 
 ### 3. Try to disprove each idea
 
@@ -93,7 +94,7 @@ For each finding, in rank order:
 
 Make one commit per kept change if the user's request or rules allow commits. The user's rules win over this skill.
 
-Without that permission, use a separate worktree and do not commit. After each kept change, mark new files with `git add -N`, save `git diff --binary` as a numbered patch outside the worktree, then stage the change. The next patch then holds only the next change. Revert a failed change to the staged state, not to the last commit, or you lose the changes you kept. If the review makes you revert or fix a change, build the patches again: in a clean copy of the starting commit, make each kept change in order and save it before the next. Before you report, apply all the patches in order to another clean copy and check that its files match the worktree the reviewer passed. Ask once, in the report, whether to commit them.
+Without that permission, use a separate worktree, do not commit, and deliver patches. Do not apply them to the user's checkout. After each kept change, mark new files with `git add -N`, save `git diff --binary` as a numbered patch outside the worktree, then stage the change. The next patch then holds only the next change. Revert a failed change to the staged state, not to the last commit, or you lose the changes you kept. If the review makes you revert or fix a change, build the patches again: in a clean copy of the starting commit, make each kept change in order and save it before the next. Before you report, apply all the patches in order to another clean copy and check that its files match the worktree the reviewer passed. Ask once, in the report, whether to commit them.
 
 After the last change, run the project's own checks with every kept change in place.
 
