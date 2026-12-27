@@ -2,6 +2,10 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. A pull request adds a `changes/<slug>.md` fragment instead of editing it, and `bun tools/release.mjs fold` writes the fragments into the next entry. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 2.1.0 - Earlier checks for bugs that come back
+
+Bugs now lead to earlier checks. `/improve` has a fifth lens, [earlier checks](plugins/pstack/skills/improve/lenses/earlier-checks.md). It groups past bug fixes by fault, takes a kind that happened at least twice, and adds one check at the earliest place that would have caught it. The check has to fail on the code from before each old fix and stay quiet on today's code. The [Bug fix](plugins/pstack/skills/poteto-mode/playbooks/bug-fix.md) playbook asks the same question once a fix is verified. It adds the check when that needs no edits to other working code and the check is shown to fail on the broken code. Otherwise it names the check in the reply. `/improve` asks before a new rule or CI job can block merges.
+
 ## 2.0.0 - The improve skill, and Droid support
 
 pstack now installs on Factory's Droid with `droid plugin`. Droid translates the Claude Code plugin, so the skills, the four agents, and the routing hook come from the same files. The [session hook](plugins/pstack/hooks/session-start.sh) recognizes Droid, prints [wording of its own](plugins/pstack/hooks/session-start-droid.md) with the unprefixed names Droid uses, and prints nothing in a session that another session started, such as a `Task` subagent's, where the mandate would start a second playbook. The [Droid mapping](plugins/pstack/skills/poteto-mode/references/droid-tools.md) translates tools, subagents, transcripts, and model roles. A role that names a model runs through `droid exec`, because Droid's `Task` tool takes no model. `tests/droid-smoke.sh` installs the checkout into an empty home and checks the hook in a real session.
