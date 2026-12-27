@@ -383,6 +383,12 @@
       "why": "Limits the regression gate, which runs on every iteration, to the tests that cover the code the run will change.",
       "since": "2.2.0",
       "upstream": "not-proposed"
+    },
+    "plugins/pstack/skills/poteto-mode/worker.md": {
+      "kind": "policy",
+      "why": "Tells every agent to run only the tests that cover its change, and the whole suite only when its kickoff says the operator asked for it.",
+      "since": "2.2.0",
+      "upstream": "not-proposed"
     }
   },
   "cursor-team-kit": {
