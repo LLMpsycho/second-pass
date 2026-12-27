@@ -531,6 +531,36 @@ const rules = [
     phrase:
       "When the session cannot wake itself after the turn ends, there is no wake mechanism to pick. Say so before the first iteration, and run only while the turn is active.",
   },
+  {
+    source: "focused tests: the session that runs the playbook",
+    file: "poteto-mode/SKILL.md",
+    phrase: "run only the tests that cover what you changed. Run the whole suite only when the user asks for it.",
+  },
+  {
+    source: "focused tests: every agent it starts",
+    file: "poteto-mode/worker.md",
+    phrase: "Run only the tests that cover what you changed. Run the whole suite only when your kickoff says the operator asked for it.",
+  },
+  {
+    source: "focused tests: Autopilot-full verifiers",
+    file: "poteto-mode/playbooks/autopilot-full.md",
+    phrase: "They re-run the tests that cover the diff,",
+  },
+  {
+    source: "focused tests: the Hillclimb gate that runs every iteration",
+    file: "poteto-mode/playbooks/hillclimb.md",
+    phrase: "the regression gate (the tests that cover the code you will change, which must keep passing)",
+  },
+  {
+    source: "focused tests: the check after improve's last change",
+    file: "improve/SKILL.md",
+    phrase: "run the project's own checks on what you changed, and the tests that cover it, with every kept change in place.",
+  },
+  {
+    source: "focused tests: improve's trial removal",
+    file: "improve/lenses/unneeded-code.md",
+    phrase: "Build, run the tests that cover the code around it, and start the product.",
+  },
 ];
 
 describe("port-local skill rules", () => {

@@ -348,6 +348,18 @@ describe("validateHooks", () => {
     expect(() => validateHooks(cmd, { statOf: () => exec })).toThrow("SessionStart: unknown key commandWindow");
   });
 
+  test("accepts onFailure only with a documented value, on a hook type that has it", () => {
+    const guard = (hook) => JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [hook] }] } });
+    const command = { type: "command", command: 'sh "${CLAUDE_PLUGIN_ROOT}/hooks/test-guard.sh"' };
+    for (const onFailure of ["continue", "block"]) {
+      expect(() => validateHooks(guard({ ...command, onFailure }), { statOf: () => plain })).not.toThrow();
+    }
+    expect(() => validateHooks(guard({ ...command, onFailure: "ignore" }), { statOf: () => plain })).toThrow("PreToolUse: onFailure");
+    expect(() => validateHooks(guard({ type: "prompt", prompt: "x", onFailure: "block" }), { statOf: () => plain })).toThrow(
+      "PreToolUse: unknown key onFailure",
+    );
+  });
+
   test("accepts a prompt hook, which carries a prompt instead of a command", () => {
     const stop = (hook) => JSON.stringify({ hooks: { Stop: [{ hooks: [hook] }] } });
     expect(() => validateHooks(stop({ type: "prompt", prompt: "Review $ARGUMENTS" }), { statOf: () => null })).not.toThrow();

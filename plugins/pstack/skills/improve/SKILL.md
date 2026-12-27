@@ -96,7 +96,7 @@ Make one commit per kept change if the user's request or rules allow commits. Th
 
 Without that permission, use a separate worktree, do not commit, and deliver patches. Do not apply them to the user's checkout. After each kept change, mark new files with `git add -N`, save `git diff --binary` as a numbered patch outside the worktree, then stage the change. The next patch then holds only the next change. Revert a failed change to the staged state, not to the last commit, or you lose the changes you kept. If the review makes you revert or fix a change, build the patches again: in a clean copy of the starting commit, make each kept change in order and save it before the next. Before you report, apply all the patches in order to another clean copy and check that its files match the worktree the reviewer passed. Ask once, in the report, whether to commit them.
 
-After the last change, run the project's own checks with every kept change in place.
+After the last change, run the project's own checks on what you changed, and the tests that cover it, with every kept change in place.
 
 ### 6. Get one independent review
 

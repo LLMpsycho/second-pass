@@ -22,7 +22,7 @@ A text search with no hits is not proof. Check each way the code could still be 
 
 Then run the check that fits the idea:
 
-- **Unreached code.** Remove it in a scratch copy. Build, run the tests, and start the product.
+- **Unreached code.** Remove it in a scratch copy. Build, run the tests that cover the code around it, and start the product.
 - **A setting.** Check whether any deployed environment sets it, not only the repository. If you cannot see that, hold the item back and ask.
 - **A wrapper.** Read what it adds. Keep it if it guards an outside service, handles errors, or lets tests replace something slow.
 - **A dependency.** Run the dependency and the standard call on the same inputs, including empty, very large, and malformed ones. Compare the outputs.

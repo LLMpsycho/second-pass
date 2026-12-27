@@ -687,6 +687,7 @@ jobs:
             tests/session-hook.test.mjs \
             tests/session-hook-off.test.mjs \
             tests/pre-tool-use.test.mjs \
+            tests/test-guard.test.mjs \
             tests/check-sheet.test.mjs \
             tests/log.test.mjs \
             tests/installer.test.mjs

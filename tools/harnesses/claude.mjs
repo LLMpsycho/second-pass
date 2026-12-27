@@ -13,7 +13,7 @@ export const CLAUDE_CODE = {
   windowsHook: {
     form: "unknown",
     file: "hooks/hooks.json",
-    why: "the hook's one command starts a .sh script; nothing here says which shell Claude Code runs a plugin hook with on Windows",
+    why: "the hook's command starts a .sh script; nothing here says which shell Claude Code runs a plugin hook with on Windows",
   },
   hookSources: () => ["hooks/hooks.json"],
   hookSchema: "claude",

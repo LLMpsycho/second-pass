@@ -60,7 +60,7 @@ Muse, Grok Build, MiniMax Code, Antigravity, Vibe, Freehand, and the shared skil
 <details>
 <summary><strong>Claude Code</strong></summary>
 
-Run in Claude Code 2.1.292 or later:
+Run in Claude Code 2.1.295 or later:
 
 ```text
 /plugin marketplace add LLMpsycho/second-pass
@@ -349,6 +349,8 @@ Or, without a clone: `npx github:LLMpsycho/second-pass --only skills`.
 pstack provides automatic routing on Claude Code, Codex, Pi, GitHub Copilot, Droid, Muse, MiniMax Code, Antigravity, OMP, Kimi Code CLI, OpenCode 2, and Vibe. The runtimes deliver the instruction at different points: Kimi adds it while the plugin is enabled, OMP adds it before each main-agent turn, and OpenCode adds it at each model step in root sessions. Grok Build exposes a routing hint through a skill description; the model may not follow it. Codex requires hook trust through `/hooks`, and Muse requires `muse plugins approve pstack`. Other harnesses have no automatic routing.
 
 Run `setup-pstack` to turn automatic routing on or off, change model defaults, or set a reasoning effort per role (`arena runners: opus @xhigh, fable @max`). On OMP, the session hook setting applies globally across profiles; on Kimi, enable or disable the plugin to control routing. See the [routing reference](docs/reference.md#automatic-routing).
+
+On Claude Code and Droid, the plugin refuses a command that runs a project's whole test suite and tells the agent to run only the tests for what it changed. Ask for the full suite when you want it. The [test guard reference](docs/reference.md#test-guard) covers its settings and limits.
 
 ## Getting started
 

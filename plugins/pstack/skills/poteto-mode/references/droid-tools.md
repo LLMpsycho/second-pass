@@ -1,6 +1,6 @@
 # Droid tool mapping for pstack
 
-Droid installs the pstack Claude Code plugin and translates it: the skills, the four plugin agents (as droids), and the `SessionStart` hook. The model sees Droid's own tools, so resolve each Claude tool a skill names here.
+Droid installs the pstack Claude Code plugin and translates it: the skills, the four plugin agents (as droids), and the hooks. The model sees Droid's own tools, so resolve each Claude tool a skill names here.
 
 Droid lists skills and droids without a plugin prefix. Drop `pstack:` from every name a skill gives, so `pstack:poteto-mode` is `poteto-mode`.
 
@@ -59,7 +59,9 @@ Claude Code model aliases are not Droid model IDs. `droid exec --help` lists the
 
 Droid runs the Claude Code plugin's `SessionStart` hook. The hook finds `DROID_PLUGIN_ROOT` in its environment and injects the poteto-mode mandate in Droid wording, which points here. It stays silent in a session that another session started, such as a `Task` subagent's, which Droid marks with `calling_session_id`. It reads `session hook` from the Droid sheet, at the path in [setup-pstack's runtime table](../../setup-pstack/references/runtimes.md); `session hook: off` there, or `PSTACK_SESSION_HOOK=off` in the environment, disables injection. The hook is a POSIX `sh` script. On Windows, Droid's documentation says plugin hooks run in Git Bash when Git for Windows is installed; without it the hook cannot run. Windows is untested.
 
-A skills-only installation does not include the hook. Request `poteto-mode` explicitly or add a standing instruction to `AGENTS.md` in that case.
+Droid also runs the plugin's test guard before each `Execute` call, in subagents too. It refuses a command that runs a project's whole test suite. Name the test files instead. Only when the user asked for the full suite, end the command with `# full-suite: user asked`.
+
+A skills-only installation does not include the hooks. Request `poteto-mode` explicitly or add a standing instruction to `AGENTS.md` in that case.
 
 ## Driver and bundled skills pstack references
 

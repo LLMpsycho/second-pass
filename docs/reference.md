@@ -63,11 +63,11 @@ All runtimes share [one skills tree](../plugins/pstack/skills/). A skills-only i
 
 | Runtime | Setup and recorded verification |
 | --- | --- |
-| Claude Code | Install the marketplace plugin (Claude Code 2.1.292 or later). Skills use Claude tool names and model defaults; the plugin installs automatic routing. |
+| Claude Code | Install the marketplace plugin (Claude Code 2.1.295 or later). Skills use Claude tool names and model defaults; the plugin installs automatic routing and the [test guard](#test-guard). |
 | Codex | Install the native plugin through the repository's marketplace and trust its hook through `/hooks`. The [Codex mapping](../plugins/pstack/skills/poteto-mode/references/codex-tools.md) translates Claude tools and model names. Shared skill symlinks were also detected in a live session. |
 | Pi | Install the repository as a Pi package with `pi install` (Pi 1.5.1 or later). The [Pi extension](../plugins/pstack/pi/index.ts) registers the subagent, question, and wake-up tools and `/loop`, and the [Pi mapping](../plugins/pstack/skills/poteto-mode/references/pi-tools.md) translates Claude tools and model names. The [equivalence table](pi-equivalence.md) records each Claude Code mechanism and how it was verified on Pi 1.5.1. |
 | GitHub Copilot | Install the plugin through the repository's marketplace; the CLI and the GitHub Copilot app share it. The [Copilot mapping](../plugins/pstack/skills/poteto-mode/references/copilot-tools.md) translates Claude tools, paths, and model roles, and maps app-only tools to CLI fallbacks. Install, routing, agent dispatch, and first-run setup are smoke-tested on the CLI; see [GitHub Copilot](#github-copilot). |
-| Droid | Install the Claude Code plugin through the repository's marketplace with `droid plugin`. Droid translates it on install: skills, agents (as droids), and the routing hook. The [Droid mapping](../plugins/pstack/skills/poteto-mode/references/droid-tools.md) translates Claude tools, subagents, transcripts, and model roles. On Droid 1.42.0 for Linux, `tests/droid-smoke.sh` checks the install, the routing hook, and both ways to turn it off in an isolated home, without a model call. |
+| Droid | Install the Claude Code plugin through the repository's marketplace with `droid plugin`. Droid translates it on install: skills, agents (as droids), the routing hook, and the [test guard](#test-guard). The [Droid mapping](../plugins/pstack/skills/poteto-mode/references/droid-tools.md) translates Claude tools, subagents, transcripts, and model roles. On Droid 1.42.0 for Linux, `tests/droid-smoke.sh` checks the install, the routing hook, and both ways to turn it off in an isolated home, without a model call. |
 | Muse | Install the native plugin bundle with `muse plugins install`, then approve its hooks and agent definitions with `muse plugins approve pstack`. The [Muse mapping](../plugins/pstack/skills/poteto-mode/references/muse-tools.md) translates Claude tools, subagents, transcripts, and model roles. See [Muse](#muse). |
 | OMP | Install through the marketplace as described in the [README](../README.md#install). The [OMP mapping](../plugins/pstack/skills/poteto-mode/references/omp-tools.md) covers tools and model roles. On OMP 18.16.0, installation from a local marketplace, skill access, and the routing toggle were verified with a synthetic provider; model compliance has not been tested. |
 | Kimi Code CLI | Install the native plugin from a release containing its manifest, or test a clean local copy as described in the [README](../README.md#install). The [Kimi mapping](../plugins/pstack/skills/poteto-mode/references/kimi-tools.md) covers tool and model differences. On Kimi Code CLI 2.4.1 for macOS, installation and delivery of routing and skill content to a synthetic provider were verified; model compliance has not been tested. |
@@ -96,6 +96,18 @@ Smaller tasks proceed directly. The full skill loads when invoked, and explicit 
 To disable routing on runtimes that support the session hook setting, run `setup-pstack` and turn it off, or write `session hook: off` in the runtime's sheet at the path in [setup-pstack's runtime table](../plugins/pstack/skills/setup-pstack/references/runtimes.md). In Claude Code, use `/pstack:setup-pstack`. On Claude Code and Pi, a project's committed `.claude/pstack-models.md` replaces the user's sheet in that project, so `session hook: off` there turns routing off for that project alone. A Claude Code cloud session starts with an empty home, so the user's sheet does not reach it. Set the environment variable `PSTACK_SESSION_HOOK=off` in the cloud environment instead. The session hook checks that variable before the sheet on Claude Code and Droid, and on Codex, GitHub Copilot, Muse, Antigravity, and Vibe when the runtime passes the variable to its hooks. MiniMax Code passes its hooks a fixed set of variables, so use the sheet there. The OMP, OpenCode, and Pi plugins read only the sheet. Without the setting, routing stays on. On OMP this setting applies across profiles. On Kimi, disable the plugin to stop its routing instruction. Grok's routing hint is not controlled by the session hook setting.
 
 Skills-only installs and other runtimes do not include these integrations. Request `poteto-mode` explicitly, or add a standing instruction to the runtime's instruction file.
+
+### Test guard
+
+After a small edit, an agent should run the tests that cover it, not every test in the project. `poteto-mode` says so on every runtime, and so does the `worker.md` that each agent it starts reads.
+
+On Claude Code and Droid, a [`PreToolUse` hook](../plugins/pstack/hooks/test-guard.sh) enforces it, in the main session and in subagents. The hook refuses a shell command that runs a project's whole test suite, and tells the agent to name test files or a test name filter. It knows the usual commands of npm, pnpm, Yarn, Bun, Deno, Node.js, Jest, Vitest, Playwright, pytest, unittest, Django, Cargo, Go, RSpec, Rails, PHPUnit, Pest, Laravel, .NET, Make, just, Turborepo, Rake, Maven, and Gradle. A command that names one package or folder in its own options, such as `npm --prefix packages/api test`, still runs. A `cd` in front does not count, so `cd packages/api && npm test` is refused, because agents often enter the repository that way.
+
+When you ask for the full suite, the agent ends the command with the comment `# full-suite: user asked`, and the command runs. The comment covers the test runs before it, not one on a later line. The hook cannot check that you asked, but the comment shows in the command.
+
+To change the guard, write a `.agents/test-guard` file in the repository, or `~/.agents/test-guard` for all your repositories. The guard reads both. A line that says only `off` in either file turns it off. Any other line names one more command that runs a whole suite, such as `./scripts/check.sh --all-tests`. The guard then refuses that command with that folder and those options, in any order, and still allows `./scripts/check.sh --lint`. Write the command itself, because a `bash -c` line has no effect. Lines that start with `#` are comments.
+
+The guard reads only the command's text. A full run inside a script, a variable, or a remote shell goes through, and so does any command or option the guard does not know or cannot read. It needs `sh` and `awk`, and commands run as usual where either is missing. It has not been tried on Windows.
 
 ### Orca seats on Claude Code
 
@@ -246,7 +258,7 @@ plugins/pstack/
   opencode/                      OpenCode 2 server plugin
   skills/                        Shared skills, references, and scripts
   agents/                        Claude Code subagent definitions (Muse agent definitions too)
-  hooks/                         Startup routing for Claude Code, Codex, Copilot, Droid, Muse, MiniMax Code, Antigravity, and OpenCode; Copilot tool checks
+  hooks/                         Startup routing for Claude Code, Codex, Copilot, Droid, Muse, MiniMax Code, Antigravity, and OpenCode; Copilot tool checks; the test guard for Claude Code and Droid
 tools/                           Generation, validation, and upstream sync
 tests/                           Repository checks
 ```

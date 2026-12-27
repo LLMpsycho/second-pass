@@ -13,6 +13,8 @@ const HOOK_FIELDS = {
   statusMessage: Type.Optional(Type.String()),
   once: Type.Optional(Type.Boolean()),
 };
+// Prompt and agent hooks have no onFailure.
+const ON_FAILURE = { onFailure: Type.Optional(Type.Union([Type.Literal("continue"), Type.Literal("block")])) };
 const hookType = (type, fields) =>
   Type.Object({ type: Type.Literal(type), ...fields, ...HOOK_FIELDS }, { additionalProperties: false });
 const HOOK_TYPES = {
@@ -24,16 +26,19 @@ const HOOK_TYPES = {
     async: Type.Optional(Type.Boolean()),
     asyncRewake: Type.Optional(Type.Boolean()),
     shell: Type.Optional(Type.Union([Type.Literal("bash"), Type.Literal("powershell")])),
+    ...ON_FAILURE,
   }),
   http: hookType("http", {
     url: Type.String(),
     headers: Type.Optional(Type.Record(Type.String(), Type.String())),
     allowedEnvVars: Type.Optional(Type.Array(Type.String())),
+    ...ON_FAILURE,
   }),
   mcp_tool: hookType("mcp_tool", {
     server: Type.String(),
     tool: Type.String(),
     input: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+    ...ON_FAILURE,
   }),
   prompt: hookType("prompt", { prompt: Type.String(), model: Type.Optional(Type.String()) }),
   agent: hookType("agent", { prompt: Type.String(), model: Type.Optional(Type.String()) }),
