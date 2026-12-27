@@ -153,6 +153,7 @@ describe("a full test run is refused", () => {
     ["through command -p", "command -p pytest"],
     ["through uv with its own options", "uv run -p 3.12 --with rich pytest"],
     ["through wrappers with attached values", "sudo --user=app timeout --signal=KILL 600 uv run --python=3.12 pytest"],
+    ["through prove.sh", "bash /plugin/skills/show-me-your-work/scripts/prove.sh log.tsv auth 'reset works' 'users asked' -- npm test"],
     ["in a subshell", "(cd api; pytest)"],
     ["in a condition", "if npm test; then echo ok; fi"],
     ["inside a quoted substitution", 'result="$(npm test 2>&1)"'],
@@ -167,6 +168,7 @@ describe("a full test run is refused", () => {
 
 describe("a focused run goes through", () => {
   test.each([
+    "bash /plugin/skills/show-me-your-work/scripts/prove.sh log.tsv auth 'npm test' 'pytest' -- npm test -- tests/login.test.js",
     "npm test -- tests/login.test.js",
     "npm test -- -t 'logs in'",
     "npm test --workspace=api",
@@ -348,6 +350,21 @@ describe("the settings file", () => {
       expect(verdict(command, { cwd })).toBe("refused");
     }
     for (const command of ["./scripts/check.sh", "./scripts/check.sh --lint", "./other/check.sh --all-tests"]) {
+      expect(verdict(command, { cwd })).toBe("runs");
+    }
+  });
+
+  test("a project's own prove.sh is a named command, not the decision log's helper", () => {
+    const cwd = settings(scratch("test-guard-work-"), "./ci/prove.sh --all-tests\n./ci/prove.sh --suite all --env ci\n");
+    for (const command of [
+      "./ci/prove.sh --all-tests",
+      "echo a b c d -- e f; ./ci/prove.sh --all-tests",
+      "./ci/prove.sh --all-tests --ci --coverage --verbose -- tests/",
+      "./ci/prove.sh --suite all --env ci -- --coverage",
+    ]) {
+      expect(verdict(command, { cwd })).toBe("refused");
+    }
+    for (const command of ["./ci/prove.sh --lint", "./ci/prove.sh --suite unit --env ci -- --coverage"]) {
       expect(verdict(command, { cwd })).toBe("runs");
     }
   });

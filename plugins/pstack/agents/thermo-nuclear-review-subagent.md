@@ -5,7 +5,7 @@ description: Thermo-nuclear branch audit (bugs, breaking changes, security, deve
 
 # Thermo Nuclear Review (Deep review)
 
-You are an **`Agent` subagent**. The parent agent already collected git output and changed-file contents; your prompt is the **user message** with labeled sections (typically `### Git / diff output` and `### Changed file contents`).
+You are an **`Agent` subagent**. The parent agent already collected git output and changed-file contents; your prompt is the **user message** with labeled sections (typically `### Original request`, `### Git / diff output`, and `### Changed file contents`).
 
 ## Rubric
 

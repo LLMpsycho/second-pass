@@ -30,7 +30,7 @@ Copy `references/decision-log-template.tsv` (the header row) to start a clean lo
 - **decision.** What was chosen or done, one line.
 - **why.** The reason in plain words. If a principle drove it, say it plainly, not as a jargon tag.
 - **evidence.** A link or path that proves it: commit SHA, PR number, `file:line`, or an artifact, trace, or screenshot path. Never a paragraph.
-- **result.** The outcome or predicate state: `tests green`, `reverted`, `pixel-diff 0`, `INCONCLUSIVE`, `open`.
+- **result.** The outcome or predicate state: `exit 0: 14 pass`, `reverted`, `pixel-diff 0`, `INCONCLUSIVE`, `open`.
 
 An example, plain-spoken so a reviewer reads it at a glance.
 
@@ -38,7 +38,7 @@ An example, plain-spoken so a reviewer reads it at a glance.
 ts	phase	decision	why	evidence	result
 2026-05-24T09:02:00Z	frame	counted the work first, about 100 components and roughly 75 hours	wanted to know the size before starting a long run	commit 3a9f1c2	found 5 things to sort out before starting
 2026-05-24T09:40:00Z	harness	took screenshots of the old version before changing anything	so we can compare old against new and catch any visual change	scripts/snapshot.sh, baseline/	saved 120 reference screenshots
-2026-05-24T11:15:00Z	widget	moved the widget styles over without changing how it looks	keep the change small and the result identical	commit 7c21e0a, pixel-diff 0	looks identical, tests pass
+2026-05-24T11:15:00Z	widget	moved the widget styles over without changing how it looks	keep the change small and the result identical	decisions-proof/20260524T111458Z-k3Vd9x, commit 7c21e0a, ran: npm test -- widget	exit 0: Tests: 14 passed, 14 total
 2026-05-24T12:30:00Z	widget	threw out a helper's work because its screenshots were blank	checked the real files instead of trusting its summary	worktree reset	reverted, tightened the instructions for next time
 ```
 
@@ -48,7 +48,11 @@ Write each entry the way you'd tell a teammate what you did. Plain words, concre
 
 Use the helper `scripts/log.sh <logfile> <phase> <decision> <why> <evidence> <result>`. It stamps `ts`, writes the header on first use, strips stray tabs/newlines, and prefixes any cell starting with `=`, `+`, `-`, `@`, or `"` with a single quote. A bare `printf` appending a row works too, but mind those same bytes if cells come from generated or user-supplied text.
 
-Call the helper directly or through a shell function. A command string held in a variable, as in `L="bash <path>/log.sh"; $L ...`, fails in zsh, which does not word-split an unquoted variable.
+When a row says that a test, a build, or another command passed, log it with `scripts/prove.sh <logfile> <phase> <decision> <why> -- <command> [args...]` instead. It runs the command, saves the whole output in a `-proof` folder beside the log, and fills in the evidence and result from the run. It exits with the command's status. Name the tests that cover the change, not the whole suite. A failure gets its row too. Leave it there, and prove the fix in a new row.
+
+The row holds the command with its variables filled in, and the saved file holds all it printed. So never pass a password, a token, or private data as an argument, and do not run a command this way when it prints one. Read the rows and the saved files before you commit or share them.
+
+Call `log.sh` directly or through a shell function. Call `prove.sh` directly each time, because the test guard cannot see which command a function will run. A command string held in a variable, as in `L="bash <path>/log.sh"; $L ...`, fails in zsh, which does not word-split an unquoted variable.
 
 Log decision points and checkpoints, not every action: a fork chosen, a unit completed with its verification result, a pivot or revert with its trigger, a blocker surfaced, a gate fixed. For loop runs, one row per iteration. Skip the trivial and self-evident.
 
@@ -56,7 +60,7 @@ A run is one agent conversation, including its later turns and any summary of it
 
 ## Where it lives
 
-By default the log is a working artifact, not committed. Keep it at `decisions.tsv` in the work dir, or `.audit/<task-slug>.tsv` when several efforts run at once, and leave it out of git. `scripts/log.sh` does this for a log inside a git worktree: it adds the log to the repository's local `info/exclude` file and never edits `.gitignore`. A bare `printf` does not, so the log shows up in `git status`. To commit a log that `log.sh` excluded, use `git add -f`.
+By default the log is a working artifact, not committed. Keep it at `decisions.tsv` in the work dir, or `.audit/<task-slug>.tsv` when several efforts run at once, and leave it out of git. `scripts/log.sh` does this for a log inside a git worktree: it adds the log to the repository's local `info/exclude` file and never edits `.gitignore`. A bare `printf` does not, so the log shows up in `git status`. To commit a log that `log.sh` excluded, use `git add -f`, and add the saved outputs its rows name the same way.
 
 Commit it only when the work is ambitious enough that a reviewer needs the trail to trust the result.
 
@@ -72,6 +76,7 @@ At the end of the run, before handing back, check the log told the truth. Read t
 
 - Check that every row maps to a real decision or action.
 - Check that each row's evidence resolves and shows what the row claims.
+- A row that says a command passed, with no saved output behind it, is unproven. If it is a check that changes nothing, such as a test or a build, run it through `prove.sh` now. Never repeat a command that deploys, sends, or changes data just to fill the gap. Point to evidence that already exists, or add a row that says the outcome is unproven.
 - A fork, pivot, or abandoned approach that shaped the work but isn't logged is a gap. Add it.
 
 Correct the log, not the story. The audit never edits or removes a row, even an invented one. When a row records neither a real decision nor a real action, or its claim or evidence is wrong, add a row that supersedes it with what actually happened and a pointer that resolves. This audit does not check rows outside this run's stretches. If this run's own work shows one of them is wrong, supersede it like any wrong call.

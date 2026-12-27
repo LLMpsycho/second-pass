@@ -79,7 +79,7 @@ Most skills need only the tables above. These need one more mapping:
 | `how` | The one read-only subagent maps to `invoke_subagent`. |
 | `arena` | The parallel candidates map to `invoke_subagent` calls; omit `Model` (`inherit`) unless the `SessionStart` hook injected a saved `arena runners` override. Skip the Phase C cross-family judge when all candidates and the parent share one model family, and report that Phase C was skipped. |
 | `no-comments` | Dispatch via `invoke_subagent` with `TypeName: "self"` and tell it in `Prompt` to read `poteto-mode/references/agents/comment-sicko.md` in full with `read_file` first, as Subagent policy describes. |
-| `thermos` | Dispatch two `invoke_subagent` calls with `TypeName: "research"`, telling each in `Prompt` to read `thermo-nuclear-review/SKILL.md` or `thermo-nuclear-code-quality-review/SKILL.md` in full with `read_file` first and review only the diff and file excerpts in `Prompt`. |
+| `thermos` | Dispatch two `invoke_subagent` calls with `TypeName: "research"`, telling each in `Prompt` to read `thermo-nuclear-review/SKILL.md` or `thermo-nuclear-code-quality-review/SKILL.md` in full with `read_file` first and review only the diff and file excerpts in `Prompt`, against the original request there. |
 | `swarm` | Each worker is an `invoke_subagent` call; use `Workspace: "share"` or `git worktree add` for writing workers. |
 | `teach` | Running `how` and `why` in parallel maps to two `invoke_subagent` calls in one response; image generation uses `image-generator` via `invoke_subagent`. |
 | `why` | List MCP servers from the tools Antigravity exposes to the session, not from Claude Code's MCP files. |

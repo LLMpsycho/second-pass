@@ -315,6 +315,7 @@ describe("PreToolUse vendored script runs", () => {
 
   const refused = {
     "an unregistered script": `node ${root}/skills/example/scripts/new.mjs`,
+    "a proof, which runs any command": `bash ${root}/skills/show-me-your-work/scripts/prove.sh log.tsv review decision why -- true`,
     "a wrong interpreter for a registered script": `sh ${find} ${workspace} prompt`,
     "an incomplete transcript command": `node ${find} ${workspace}`,
     "an incomplete log command": `bash ${log} log.tsv review`,

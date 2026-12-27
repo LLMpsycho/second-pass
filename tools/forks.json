@@ -242,7 +242,7 @@
     },
     "plugins/pstack/skills/show-me-your-work/SKILL.md": {
       "kind": "policy",
-      "why": "Documents that log.sh also neutralizes a cell opening with a double quote, and adds three lines from a six-week run (#568): call log.sh directly or through a shell function because zsh does not word-split a command held in a variable, keep what a later step or a rerun needs out of session scratch and make a second slip against the run's own rule a built guard, and run the trail audit over the rows since the last one and the cross-model review at each landing a run goes on past instead of handing back, with `reviewed by` naming the model that read the trail. It also says log.sh keeps a log inside a git worktree out of `git status`, that a bare printf does not, and that committing an excluded log takes `git add -f`.",
+      "why": "Documents that log.sh also neutralizes a cell opening with a double quote, and adds three lines from a six-week run (#568): call log.sh directly or through a shell function because zsh does not word-split a command held in a variable (prove.sh only directly, because the test guard cannot see through a function), keep what a later step or a rerun needs out of session scratch and make a second slip against the run's own rule a built guard, and run the trail audit over the rows since the last one and the cross-model review at each landing a run goes on past instead of handing back, with `reviewed by` naming the model that read the trail. It also says log.sh keeps a log inside a git worktree out of `git status`, that a bare printf does not, and that committing an excluded log takes `git add -f`. A row that says a command passed goes through the port's own prove.sh, which runs the command and fills in the evidence and result, and the audit treats such a row without saved output as unproven, but never repeats a command that changes something. It also says to keep secrets out of what prove.sh runs and saves.",
       "since": "0.9.41",
       "upstream": "not-proposed"
     },
@@ -400,6 +400,18 @@
     }
   },
   "thermos": {
+    "plugins/pstack/agents/thermo-nuclear-code-quality-review-subagent.md": {
+      "kind": "policy",
+      "why": "Names the original request among the prompt's sections, because the thermos skill passes it to both reviewers.",
+      "since": "2.2.0",
+      "upstream": "not-proposed"
+    },
+    "plugins/pstack/agents/thermo-nuclear-review-subagent.md": {
+      "kind": "policy",
+      "why": "Names the original request among the prompt's sections, because the thermos skill passes it to both reviewers.",
+      "since": "2.2.0",
+      "upstream": "not-proposed"
+    },
     "plugins/pstack/skills/thermo-nuclear-code-quality-review/SKILL.md": {
       "kind": "policy",
       "why": "Adds a Report Format section requiring one summary report plus one detail file per subsystem or reviewer.",
@@ -408,7 +420,7 @@
     },
     "plugins/pstack/skills/thermos/SKILL.md": {
       "kind": "port-feature",
-      "why": "Sets both reviewers' model from the thermos reviewers line in pstack-models.md, so the override sheet reaches them.",
+      "why": "Sets both reviewers' model from the thermos reviewers line in pstack-models.md, so the override sheet reaches them. Also passes both reviewers the original request in the user's own words, asks the bug reviewer to report what the branch leaves out of it or does differently, and tells the parent not to say what to skip or how serious a finding is.",
       "since": "0.9.115",
       "upstream": "not-proposed"
     }

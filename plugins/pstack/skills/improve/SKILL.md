@@ -72,7 +72,7 @@ Before you change code, write down three things for each idea:
 
 Run that check. An idea that survives is a finding. Reject an idea that fails, and record the reason. If you could not run the check, the idea is not a finding. Report it as unproven.
 
-Log each result with the **show-me-your-work** skill. For a single round, use only its format and its row helper, not its transcript audit or its trail review.
+Log each result with the **show-me-your-work** skill. For a single round, use only its format and its two helpers, not its transcript audit or its trail review.
 
 A bug you find on the way is a held back item. Report it with its reproduction and do not fix it in this round.
 

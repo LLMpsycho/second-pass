@@ -253,10 +253,16 @@ function is_own(own, W, n, i,    L, m, a, b, j, k, USED, REST, P) {
   return names_all(P, 2, operands(REST, k, 1, P)) && !PICKS
 }
 
-function full_run(W, n,    P, p, k, i, name) {
+function full_run(W, n,    P, p, k, i, name, REST) {
   i = unwrap(W, n)
   if (i > n) return 0
   for (k = 1; k <= OWNS; k++) if (is_own(OWN[k], W, n, i)) return 1
+  # prove.sh <logfile> <phase> <decision> <why> -- <command>. Judged after the
+  # settings, because a project can have a prove.sh of its own.
+  if (program(W[i]) == "prove.sh" && i + 5 < n && W[i + 5] == "--") {
+    for (k = i + 6; k <= n; k++) REST[k - i - 5] = W[k]
+    return full_run(REST, n - i - 5)
+  }
   k = 0
   P[1] = program(W[i])
   p = operands(W, n, i, P)
