@@ -149,7 +149,11 @@ export function checkPullRequest(base, head, { releaseAllowed = true } = {}) {
   const added = headings.filter((line) => !known.has(versionOf(line)));
   const problems = [];
   if (head.version === base.version) {
-    for (const line of added) {
+    // Merging the original port brings its release entries, all numbered below
+    // this repository's own.
+    const numbers = (version) => version.split(".").map(Number);
+    const own = added.filter((line) => compareVersions(numbers(versionOf(line)), numbers(base.version)) > 0);
+    for (const line of own) {
       problems.push(`CHANGES.md gains the release heading "${line}" outside a release. Add ${FRAGMENTS}/<slug>.md instead; the release fold writes the heading.`);
     }
     return problems;

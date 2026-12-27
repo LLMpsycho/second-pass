@@ -4,11 +4,11 @@
   "version": "1.0.3",
   "description": "If you want to go fast, go deep first. pstack helps you write less, but higher quality code. rigorous agent workflows you can parallelize with confidence. Ported from cursor/plugins/pstack to Claude Code. Original pstack by Lauren Tan (poteto).",
   "author": {
-    "name": "Michael Denyer",
-    "url": "https://github.com/michael-denyer"
+    "name": "LLMpsycho",
+    "url": "https://github.com/LLMpsycho"
   },
-  "homepage": "https://github.com/michael-denyer/pstack-claude",
-  "repository": "https://github.com/michael-denyer/pstack-claude",
+  "homepage": "https://github.com/LLMpsycho/second-pass",
+  "repository": "https://github.com/LLMpsycho/second-pass",
   "license": "MIT",
   "keywords": [
     "pstack",

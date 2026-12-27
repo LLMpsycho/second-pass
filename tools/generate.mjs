@@ -275,13 +275,13 @@ export function regions(models) {
       skillFile("setup-pstack"),
       "PSTACK_SESSION_HOOK scope",
       "On Claude Code, the plugin's `SessionStart` hook",
-      [/On Claude Code, and on .+? when the runtime passes the variable to its hooks,/, envOptOutPhrase().replace(/^o/, "O") + ","],
+      [/On Claude Code\b[^.]*? when the runtime passes the variable to its hooks,/, envOptOutPhrase().replace(/^o/, "O") + ","],
     ),
     lineRegion(
       skillFile("setup-pstack"),
       "PSTACK_SESSION_HOOK confirm scope",
       "Tell the user where the override was written,",
-      [/on Claude Code, or on .+? when the runtime passes the variable to its hooks,/, envOptOutPhrase("or") + ","],
+      [/on Claude Code\b[^.]*? when the runtime passes the variable to its hooks,/, envOptOutPhrase("or") + ","],
       [/MiniMax Code passes its hooks a fixed set of variables, and the .+? plugins read only the sheet/, envOptOutSheetOnlyClause()],
     ),
     lineRegion(

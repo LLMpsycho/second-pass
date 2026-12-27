@@ -2,6 +2,7 @@
   "unknown": {
     "pi": "tools/runtime-schema-probe.mjs has no Pi probe",
     "copilot": "tools/runtime-schema-probe.mjs has no GitHub Copilot probe",
+    "droid": "tools/runtime-schema-probe.mjs has no Droid probe",
     "muse": "tools/runtime-schema-probe.mjs has no Muse probe",
     "minimax": "tools/runtime-schema-probe.mjs has no MiniMax Code probe",
     "omp": "tools/runtime-schema-probe.mjs has no OMP probe",

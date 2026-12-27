@@ -9,7 +9,7 @@ import { detect } from "./detect.mjs";
 import { HARNESSES } from "./harnesses.mjs";
 import { describeStep, execute } from "./steps.mjs";
 
-const USAGE = `Usage: open-pstack [options]
+const USAGE = `Usage: npx github:LLMpsycho/second-pass [options]
 
 Install pstack into the agent harnesses on this machine.
 

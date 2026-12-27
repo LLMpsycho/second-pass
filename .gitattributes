@@ -1,2 +1,4 @@
 # Keep generator anchors and executable scripts identical on every platform.
 * text=auto eol=lf
+# A merge of the original port keeps the release entries from both sides.
+CHANGES.md merge=union

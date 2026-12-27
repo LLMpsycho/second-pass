@@ -66,6 +66,14 @@ export const COMMAND_HOOKS = {
     mandate: read("hooks/session-start-minimax.md"),
     sheet: everyRoleSheet("minimax-m3"),
   },
+  // Droid runs Claude Code's hooks file and sets both plugin root variables.
+  Droid: {
+    command: commandIn("hooks/hooks.json"),
+    sheetDir: ".factory",
+    roots: ["CLAUDE_PLUGIN_ROOT", "DROID_PLUGIN_ROOT"],
+    mandate: read("hooks/session-start-droid.md"),
+    sheet: everyRoleSheet("heavy"),
+  },
   // The sheet cases' only role lines, `bug-fix: configured-model` and one
   // holding a NUL, are no accepted Antigravity Model value, so the hook ignores bug-fix.
   Antigravity: {
@@ -114,8 +122,9 @@ export function pluginCopy(root) {
 // Start `runtime`'s hook the way the runtime does, with `sheet` as its
 // pstack-models.md, null for none. `sheetDir` and `cwd` are relative to `home`,
 // and `env` adds variables, as a function of the sheet's folder if it needs it.
+// `input` is the hook's stdin.
 // Any other option replaces that field of the runtime's entry.
-export function runHook(runtime, { sheet = null, sessionHook, env, home = scratch("pstack-hook-"), plugin = pluginRoot, cwd, ...change } = {}) {
+export function runHook(runtime, { sheet = null, sessionHook, env, input, home = scratch("pstack-hook-"), plugin = pluginRoot, cwd, ...change } = {}) {
   const { command, sheetDir, roots, inPlugin } = { ...COMMAND_HOOKS[runtime], ...change };
   const sheetRoot = resolve(home, sheetDir);
   if (sheet !== null) {
@@ -133,6 +142,7 @@ export function runHook(runtime, { sheet = null, sessionHook, env, home = scratc
       ...(typeof env === "function" ? env(sheetRoot) : env),
     },
     encoding: "utf8",
+    input,
   });
   return { status: r.status, out: r.stdout, err: r.stderr };
 }

@@ -93,7 +93,7 @@ describe("registry matches the README recipes", () => {
       { kind: "run", argv: ["agy", "plugin", "install", AGY_PLUGIN_DIR] },
     ]);
     const agyLines = sections["Antigravity (agy)"];
-    expect(agyLines).toContain("npx open-pstack --only agy");
+    expect(agyLines).toContain("npx github:LLMpsycho/second-pass --only agy");
     expect(agyLines).toContain("node installer/bin/open-pstack.mjs --only agy");
   });
 
@@ -125,7 +125,7 @@ describe("registry matches the README recipes", () => {
       ],
     });
     const vibeLines = sections.Vibe;
-    expect(vibeLines).toContain("npx open-pstack --only vibe");
+    expect(vibeLines).toContain("npx github:LLMpsycho/second-pass --only vibe");
     expect(vibeLines).toContain("node installer/bin/open-pstack.mjs --only vibe");
     const [step] = vibe.steps({ ...ctx, env: {} });
     expect(step).toEqual({
@@ -149,7 +149,7 @@ describe("registry matches the README recipes", () => {
 
   test("Freehand links user skills and its README delegates to open-pstack", () => {
     const freehand = HARNESSES.find((h) => h.id === "freehand");
-    expect(sections.Freehand).toContain("npx open-pstack --only freehand");
+    expect(sections.Freehand).toContain("npx github:LLMpsycho/second-pass --only freehand");
     expect(sections.Freehand).toContain("node installer/bin/open-pstack.mjs --only freehand");
     expect(freehand.steps(ctx)).toEqual([
       { kind: "link-skills", from: join(PLUGIN_DIR, "skills"), to: resolve(ctx.home, ".freehand", "skills") },
@@ -221,7 +221,7 @@ function writeStubs(root, bin, log, exitCodes) {
       `process.exit(Number(code));\n`,
   );
   const node = nodePath();
-  for (const name of ["claude", "codex", "pi", "copilot", "muse", "omp", "kimi", "grok", "mcode", "opencode", "agy", "vibe", "freehand"]) {
+  for (const name of ["claude", "codex", "pi", "copilot", "droid", "muse", "omp", "kimi", "grok", "mcode", "opencode", "agy", "vibe", "freehand"]) {
     const code = exitCodes[name] ?? 0;
     if (onWindows) {
       const forward = name === "muse" ? `"%~1" "%~2" "%~3"` : "%*";
@@ -266,19 +266,21 @@ describe("open-pstack CLI", () => {
     const s = sandbox();
     const r = s.open("--yes");
     expect(r.code).toBe(0);
-    const repo = "michael-denyer/pstack-claude";
+    const repo = "LLMpsycho/second-pass";
     expect(s.calls()).toEqual([
       `claude plugin marketplace add ${repo}`,
-      "claude plugin install pstack@pstack-claude",
+      "claude plugin install pstack@second-pass",
       `codex plugin marketplace add ${repo}`,
-      "codex plugin add pstack@pstack-claude",
+      "codex plugin add pstack@second-pass",
       `pi install git:github.com/${repo}`,
       `copilot plugin marketplace add ${repo}`,
-      "copilot plugin install pstack@pstack-claude",
+      "copilot plugin install pstack@second-pass",
+      `droid plugin marketplace add ${repo}`,
+      "droid plugin install pstack@second-pass --scope user",
       `muse plugins install ${s.staged}`,
       "muse plugins approve pstack",
       `omp plugin marketplace add ${repo}`,
-      "omp plugin install --scope user pstack@pstack-claude",
+      "omp plugin install --scope user pstack@second-pass",
       `grok plugin install ${s.staged} --trust`,
       "grok plugin enable pstack",
       `opencode plugin add github:${repo}#main`,
@@ -298,9 +300,7 @@ describe("open-pstack CLI", () => {
     expect(existsSync(join(`${s.staged}-agy`, "agents"))).toBe(false);
     expect(existsSync(join(`${s.staged}-agy`, ".antigravity-plugin", "plugin.json"))).toBe(true);
     expect(existsSync(join(`${s.staged}-agy`, "hooks.json"))).toBe(true);
-    expect(
-      existsSync(join(`${s.staged}-agy`, "skills", "principle-laziness-protocol", "agents", "openai.yaml")),
-    ).toBe(true);
+    expect(existsSync(join(`${s.staged}-agy`, "skills", "principle-laziness-protocol", "agents", "openai.yaml"))).toBe(true);
     expect(existsSync(join(s.home, ".agents"))).toBe(false);
   });
 
@@ -370,8 +370,8 @@ describe("open-pstack CLI", () => {
     const r = s.open("--yes");
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/claude\s+failed \(exit 3\)/);
-    expect(s.calls()).not.toContain("claude plugin install pstack@pstack-claude");
-    expect(s.calls()).toContain("pi install git:github.com/michael-denyer/pstack-claude");
+    expect(s.calls()).not.toContain("claude plugin install pstack@second-pass");
+    expect(s.calls()).toContain("pi install git:github.com/LLMpsycho/second-pass");
     expect(existsSync(join(s.minimax, "plugins", "pstack", ".claude-plugin", "plugin.json"))).toBe(true);
   });
 
@@ -379,7 +379,7 @@ describe("open-pstack CLI", () => {
     const s = sandbox();
     const r = s.open("--only", "pi");
     expect(r.code).toBe(0);
-    expect(s.calls()).toEqual(["pi install git:github.com/michael-denyer/pstack-claude"]);
+    expect(s.calls()).toEqual(["pi install git:github.com/LLMpsycho/second-pass"]);
     expect(existsSync(s.staged)).toBe(false);
   });
 
@@ -387,7 +387,7 @@ describe("open-pstack CLI", () => {
     const s = sandbox();
     const r = s.open("--yes", "--dry-run");
     expect(r.code).toBe(0);
-    expect(r.out).toContain("claude plugin install pstack@pstack-claude");
+    expect(r.out).toContain("claude plugin install pstack@second-pass");
     expect(r.out).toContain(`muse plugins install ${s.staged}`);
     expect(s.calls()).toEqual([]);
     expect(readdirSync(s.home)).toEqual([]);
@@ -399,7 +399,7 @@ describe("open-pstack CLI", () => {
     const s = sandbox();
     const r = s.open();
     expect(r.code).toBe(2);
-    expect(r.err).toContain("Usage: open-pstack");
+    expect(r.err).toContain("Usage: npx github:LLMpsycho/second-pass");
     expect(s.calls()).toEqual([]);
   });
 
@@ -638,12 +638,12 @@ describe("open-pstack CLI", () => {
     }
     expect(problems).toBeNull();
     expect(readFileSync(join(tarball, "NOTICE.md"), "utf8")).toContain(
-      `](https://github.com/michael-denyer/pstack-claude/blob/v${version}/CHANGES.md)`,
+      `](https://github.com/LLMpsycho/second-pass/blob/v${version}/CHANGES.md)`,
     );
     // Code spans are not links, so the link rewrite leaves them. They name
     // repository paths, including ones outside plugin/, and the staged copy
     // says so on its first line. The repository's own notices stay as written.
-    const pathNote = `Backticked paths are repository paths at [this release](https://github.com/michael-denyer/pstack-claude/tree/v${version}). This package holds \`plugins/pstack/\` as \`plugin/\`.`;
+    const pathNote = `Backticked paths are repository paths at [this release](https://github.com/LLMpsycho/second-pass/tree/v${version}). This package holds \`plugins/pstack/\` as \`plugin/\`.`;
     const notice = readFileSync(join(tarball, "NOTICE.md"), "utf8");
     const skillsNotice = readFileSync(join(tarball, "NOTICE-skills.md"), "utf8");
     expect(notice.startsWith(`${pathNote}\n`)).toBe(true);

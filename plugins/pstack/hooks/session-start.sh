@@ -27,17 +27,21 @@ resolve_home_dir() {
       ;;
   esac
   case "$dir" in
-    /* | [A-Za-z]:[\\/]*) resolved_home_dir=$dir ;;
+    /* | [A-Za-z]:/* | [A-Za-z]:\\*) resolved_home_dir=$dir ;;
     "~" | "~"/*) resolved_home_dir=$HOME${dir#?} ;;
     *) resolved_home_dir=$fallback ;;
   esac
 }
 
-# Each runtime's hooks file passes its own name. MiniMax Code runs Claude
-# Code's hooks file, so it is known by the MINIMAX_PLUGIN_ROOT it sets.
+# Each runtime's hooks file passes its own name. MiniMax Code and Droid run
+# Claude Code's hooks file, so each is known by the plugin root variable it sets.
+# Droid sets both roots alike. A different one was inherited from a Droid
+# session that started this one.
 runtime="${1:-}"
 if [ "$runtime" = claude ] && [ -n "${MINIMAX_PLUGIN_ROOT:-}" ]; then
   runtime=minimax
+elif [ "$runtime" = claude ] && [ -n "${DROID_PLUGIN_ROOT:-}" ] && [ "$DROID_PLUGIN_ROOT" = "${CLAUDE_PLUGIN_ROOT:-}" ]; then
+  runtime=droid
 fi
 
 # Literal plugin paths, so a static reader of the hooks files can follow them.
@@ -61,6 +65,15 @@ case "$runtime" in
     # MiniMax Code withholds MINIMAX_DATA_DIR from hooks and its bash tool.
     sheet="$HOME/.minimax/pstack-models.md"
     reader="${MINIMAX_PLUGIN_ROOT}/skills/setup-pstack/scripts/read-sheet.sh"
+    ;;
+  droid)
+    # Droid also starts a session for each subagent, whose brief already sets
+    # its work, so the mandate would send it into a playbook of its own.
+    if [ ! -t 0 ] && LC_ALL=C awk -f "${DROID_PLUGIN_ROOT}/hooks/json.awk" -f "${DROID_PLUGIN_ROOT}/hooks/droid-subagent.awk"; then
+      exit 0
+    fi
+    sheet="$HOME/.factory/pstack-models.md"
+    reader="${DROID_PLUGIN_ROOT}/skills/setup-pstack/scripts/read-sheet.sh"
     ;;
   codex)
     sheet="${CODEX_HOME:-$HOME/.codex}/pstack-models.md"
@@ -161,6 +174,11 @@ fi
 
 if [ "$runtime" = minimax ]; then
   cat "${MINIMAX_PLUGIN_ROOT}/hooks/session-start-minimax.md"
+  exit 0
+fi
+
+if [ "$runtime" = droid ]; then
+  cat "${DROID_PLUGIN_ROOT}/hooks/session-start-droid.md"
   exit 0
 fi
 

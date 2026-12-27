@@ -1,6 +1,6 @@
 # Other runtimes
 
-The role lines are the same everywhere. What differs is the sheet path, how the runtime loads it, and how you list models. Detect models with the runtime's own tool and never write a slug you have not seen listed. A runtime whose subagent call has no model parameter still gets the sheet, as the record of the user's choice, and applies it where it can. The `session hook` line applies to the Claude Code, Codex, GitHub Copilot, Muse, MiniMax Code, Antigravity, OMP, OpenCode 2, and Vibe plugins and to the pstack Pi extension.
+The role lines are the same everywhere. What differs is the sheet path, how the runtime loads it, and how you list models. Detect models with the runtime's own tool and never write a slug you have not seen listed. A runtime whose subagent call has no model parameter still gets the sheet, as the record of the user's choice, and applies it where it can. The `session hook` line applies to the Claude Code, Codex, GitHub Copilot, Droid, Muse, MiniMax Code, Antigravity, OMP, OpenCode 2, and Vibe plugins and to the pstack Pi extension.
 
 `<codex-home>` is `$CODEX_HOME` when that variable is set and `~/.codex` otherwise.
 
@@ -10,6 +10,7 @@ The role lines are the same everywhere. What differs is the sheet path, how the 
 | Codex | `<codex-home>/pstack-models.md` | model rows: paste into `<codex-home>/AGENTS.md`; hook setting: read by the plugin | your configured Codex models, see [codex-tools.md](../../poteto-mode/references/codex-tools.md#model-names) | hook contract tested; discovery verified |
 | Pi | `pstack-models.md` in the Pi agent directory, `$PI_CODING_AGENT_DIR` or `~/.pi/agent`, or `.claude/pstack-models.md` at the repository root, which replaces it in that project | read by the pstack Pi extension, model rows and hook setting both; no include line | `pi --list-models`, see [pi-tools.md](../../poteto-mode/references/pi-tools.md#model-names) and its `setup-pstack` note | extension contract tested offline; live results in the repository's `docs/pi-equivalence.md` |
 | GitHub Copilot (CLI and app) | `${COPILOT_HOME:-~/.copilot}/pstack-models.md` | the plugin hook checks it and injects its role lines at session start; skills-only installs read it with `view` | the `task` tool's `model` enum, see [copilot-tools.md](../../poteto-mode/references/copilot-tools.md#model-names) | hook contract tested; CLI install smoke-tested |
+| Droid | `~/.factory/pstack-models.md` | model rows: read by the agent before a role-model skill; hook setting: read by the plugin; no include line | `droid exec --help`, see [droid-tools.md](../../poteto-mode/references/droid-tools.md#model-names) | install, hook on, and hook off checked on Droid 1.42.0 for Linux; Windows untested |
 | Muse | `${XDG_CONFIG_HOME:-~/.config}/muse/pstack-models.md` | the plugin hook reads it and injects its role lines at session start, once hooks are approved; no include line | the model catalog (`muse model-profile show <model>` names each one), see [muse-tools.md](../../poteto-mode/references/muse-tools.md#model-names) | hook contract tested; plugin install verified |
 | MiniMax Code | `~/.minimax/pstack-models.md`, even when `MINIMAX_DATA_DIR` moves MiniMax's data directory, since MiniMax Code withholds that variable from hooks and its `bash` tool | model rows: read by the agent before a role-model skill, or paste into `AGENTS.md` in MiniMax Code's data directory; hook setting: read by the plugin | `mcode provider list` or the `model` slash command, see [minimax-tools.md](../../poteto-mode/references/minimax-tools.md#model-names) | hook contract tested; plugin load smoke-tested on 0.7.4; no live session |
 | Kimi Code CLI | `<KIMI_CODE_HOME>/pstack-models.md`, or `~/.kimi-code/pstack-models.md` when unset | read by the agent before a role-model skill; no hook setting | the `Agent` tool's model parameter when available, see [kimi-tools.md](../../poteto-mode/references/kimi-tools.md#model-names) | installation and synthetic-provider context delivery checked on Kimi 2.4.1 for macOS; model compliance untested |
@@ -39,6 +40,14 @@ Skip steps 1 through 8. To confirm installation, run `freehand skills` and look 
 ## GitHub Copilot
 
 Follow [the Copilot setup](../copilot.md); its opening names the steps it replaces.
+
+## Droid
+
+- **Steps 1 and 5 (detect models, validate).** Run `droid exec --help`. Its `Available Models` and `Custom Models` lists hold the only IDs to write, copied exactly, `custom:` prefix and parentheses included. `Model details` in the same output gives each model's reasoning efforts; validate a level against that model.
+- **Step 2 (load current state).** With no sheet, start every single-model role at `inherit-parent`, and offer a panel of models from different families. Keep full `claude-` IDs; do not apply the Claude Code family-name rewrite.
+- **Step 3 (map and confirm).** Use `AskUser`. Tell the user that a role with a named model runs as a separate `droid exec` session, which their plan or provider bills as its own run. `session` effort means that model's own default there.
+- **Step 4 (session hook).** The plugin's `SessionStart` hook injects the mandate as on Claude Code, except in a `Task` subagent's session.
+- **Step 7 (wire it in).** Nothing to add.
 
 ## Muse
 

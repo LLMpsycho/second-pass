@@ -1,6 +1,6 @@
 import { isAbsolute, join, resolve, sep } from "node:path";
 
-const REPO = "michael-denyer/pstack-claude";
+const REPO = "LLMpsycho/second-pass";
 const SKILLS_LABEL =
   "~/.agents/skills (Gemini CLI, Prime Agent, DeepSeek Harness, skills-only Codex)";
 
@@ -43,7 +43,7 @@ export const HARNESSES = [
     needsBundle: false,
     steps: () => [
       run("claude", "plugin", "marketplace", "add", REPO),
-      run("claude", "plugin", "install", "pstack@pstack-claude"),
+      run("claude", "plugin", "install", "pstack@second-pass"),
     ],
   },
   {
@@ -53,7 +53,7 @@ export const HARNESSES = [
     needsBundle: false,
     steps: () => [
       run("codex", "plugin", "marketplace", "add", REPO),
-      run("codex", "plugin", "add", "pstack@pstack-claude"),
+      run("codex", "plugin", "add", "pstack@second-pass"),
     ],
   },
   {
@@ -70,7 +70,17 @@ export const HARNESSES = [
     needsBundle: false,
     steps: () => [
       run("copilot", "plugin", "marketplace", "add", REPO),
-      run("copilot", "plugin", "install", "pstack@pstack-claude"),
+      run("copilot", "plugin", "install", "pstack@second-pass"),
+    ],
+  },
+  {
+    id: "droid",
+    name: "Droid",
+    bin: "droid",
+    needsBundle: false,
+    steps: () => [
+      run("droid", "plugin", "marketplace", "add", REPO),
+      run("droid", "plugin", "install", "pstack@second-pass", "--scope", "user"),
     ],
   },
   {
@@ -90,7 +100,7 @@ export const HARNESSES = [
     needsBundle: false,
     steps: () => [
       run("omp", "plugin", "marketplace", "add", REPO),
-      run("omp", "plugin", "install", "--scope", "user", "pstack@pstack-claude"),
+      run("omp", "plugin", "install", "--scope", "user", "pstack@second-pass"),
     ],
   },
   {

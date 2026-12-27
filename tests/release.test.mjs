@@ -11,7 +11,7 @@ import { check, checkPullRequest, fold, foldChangelog, nextVersion, parseFragmen
 import { scratch } from "./scratch.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-const URL_ = "https://github.com/michael-denyer/pstack-claude";
+const URL_ = "https://github.com/LLMpsycho/second-pass";
 const CHANGELOG = "# CHANGES\n\nPreamble.\n\n## 0.9.173 - Vibe support\n\nVibe text.\n\n## 0.9.172 - Reflect\n\nReflect text.\n";
 
 describe("parseFragment", () => {
@@ -157,6 +157,14 @@ describe("checkPullRequest", () => {
   test("fails a pull request that adds a release heading without VERSION (#220)", () => {
     const changelog = CHANGELOG.replace("## 0.9.173", "## 0.9.174 - Mine\n\nMine.\n\n## 0.9.173");
     expect(checkPullRequest(base, { ...base, changelog })).toEqual([expect.stringContaining('gains the release heading "## 0.9.174 - Mine" outside a release')]);
+  });
+
+  test("passes a merge of the original port, whose releases number below this repository's", () => {
+    const ours = { ...base, version: "2.0.0" };
+    const merged = (version) => CHANGELOG.replace("## 0.9.173", `## ${version} - Theirs\n\nTheirs.\n\n## 0.9.173`);
+    expect(checkPullRequest(ours, { ...ours, changelog: merged("0.9.174") })).toEqual([]);
+    expect(checkPullRequest(ours, { ...ours, changelog: merged("0.10.2") })).toEqual([]);
+    expect(checkPullRequest(ours, { ...ours, changelog: merged("2.0.1") })).toEqual([expect.stringContaining('gains the release heading "## 2.0.1 - Theirs"')]);
   });
 
   test("fails a pull request that edits VERSION alone", () => {

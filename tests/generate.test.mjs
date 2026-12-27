@@ -124,7 +124,7 @@ describe("regions", () => {
     const sheet = lines.slice(...fenceUnder("Write the override sheet", "markdown")(lines)).join("\n");
     expect(sheet).not.toContain("leaves it on unless the environment sets `PSTACK_SESSION_HOOK=off`");
     expect(sheet).toContain("`session hook: off` stops the supported runtime's pstack routing hook from injecting the poteto-mode mandate; any other value, or no line, leaves it on.");
-    expect(sheet).toContain("Setting `PSTACK_SESSION_HOOK=off` in the environment also keeps the hook off on Claude Code, and on Codex, GitHub Copilot, Muse, Antigravity, and Vibe when the runtime passes the variable to its hooks;");
+    expect(sheet).toContain("Setting `PSTACK_SESSION_HOOK=off` in the environment also keeps the hook off on Claude Code and Droid, and on Codex, GitHub Copilot, Muse, Antigravity, and Vibe when the runtime passes the variable to its hooks;");
     expect(sheet).toContain("MiniMax Code passes its hooks a fixed set of variables, and the Pi, OMP, and OpenCode 2 plugins read only the sheet.");
   });
 
@@ -132,10 +132,10 @@ describe("regions", () => {
     const text = readFileSync(join(repoRoot, "plugins/pstack/skills/setup-pstack/SKILL.md"), "utf8");
     const step8 = text.slice(text.indexOf("### 8. Confirm"), text.indexOf("### 9."));
     expect(step8).not.toContain("When `PSTACK_SESSION_HOOK` is `off` in the environment, say");
-    expect(step8).toContain("on Claude Code, or on Codex, GitHub Copilot, Muse, Antigravity, or Vibe when the runtime passes the variable to its hooks, say that it keeps the hook off over the sheet.");
+    expect(step8).toContain("on Claude Code or Droid, or on Codex, GitHub Copilot, Muse, Antigravity, or Vibe when the runtime passes the variable to its hooks, say that it keeps the hook off over the sheet.");
     expect(step8).toContain("MiniMax Code passes its hooks a fixed set of variables, and the Pi, OMP, and OpenCode 2 plugins read only the sheet, so do not report it there.");
     expect(text).not.toContain("An environment that sets `PSTACK_SESSION_HOOK=off` keeps the hook off whatever the sheet says.");
-    expect(text).toContain("On Claude Code, and on Codex, GitHub Copilot, Muse, Antigravity, and Vibe when the runtime passes the variable to its hooks, an environment that sets `PSTACK_SESSION_HOOK=off` keeps the hook off whatever the sheet says.");
+    expect(text).toContain("On Claude Code and Droid, and on Codex, GitHub Copilot, Muse, Antigravity, and Vibe when the runtime passes the variable to its hooks, an environment that sets `PSTACK_SESSION_HOOK=off` keeps the hook off whatever the sheet says.");
   });
 });
 
@@ -436,7 +436,7 @@ describe("lead lines", () => {
   });
 
   test("Codex, Copilot, Muse, Antigravity, DSH, OpenCode, Vibe, and Freehand stamp noted skill preambles; the other runtimes stamp none", () => {
-    expect(RUNTIMES.map((r) => r.name)).toEqual(["Codex", "Pi", "GitHub Copilot", "Muse", "MiniMax Code", "Antigravity", "OMP", "Kimi Code CLI", "Grok Build", "DeepSeek Harness", "OpenCode 2", "Vibe", "Freehand"]);
+    expect(RUNTIMES.map((r) => r.name)).toEqual(["Codex", "Pi", "GitHub Copilot", "Droid", "Muse", "MiniMax Code", "Antigravity", "OMP", "Kimi Code CLI", "Grok Build", "DeepSeek Harness", "OpenCode 2", "Vibe", "Freehand"]);
     expect(codex.preamble).toBe(
       "On Codex, read the [platform mapping](../poteto-mode/references/codex-tools.md), including its per-skill notes, before following this skill.",
     );
@@ -471,7 +471,7 @@ describe("lead lines", () => {
     expect(RUNTIMES.find((r) => r.name === "MiniMax Code").preamble).toBeNull();
     expect(RUNTIMES.find((r) => r.name === "OMP").preamble).toBeNull();
     expect(RUNTIMES.find((r) => r.name === "Grok Build").preamble).toBeNull();
-    expect([...leads.values()].flat().filter((line) => /(?:pi|minimax)-tools\.md/.test(line))).toEqual([]);
+    expect([...leads.values()].flat().filter((line) => /(?:pi|minimax|droid)-tools\.md/.test(line))).toEqual([]);
   });
 
   test("poteto-mode's Platform Adaptation sentence points at every runtime's mapping in RUNTIMES order", () => {
@@ -525,7 +525,7 @@ describe("plan, changes, apply", () => {
 
   test.each([
     "kimi-instructions.md",
-    "session-start-agy.md",
+    "session-start-agy.md", "session-start-droid.md",
     "session-start-minimax.md",
     "session-start-muse.md",
     "session-start-opencode.md",

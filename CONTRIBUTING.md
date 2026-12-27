@@ -6,7 +6,7 @@ Thanks for helping out. This repo is a **port**, not an original work: the `skil
 
 ## The sync boundary
 
-Upstream owns skill content. This port owns the Cursor-to-Claude-Code translation. It also carries named forks, each declared in [`tools/forks.json`](tools/forks.json) as a `port-feature` (Claude Code, Codex, Pi, GitHub Copilot, Muse, or MiniMax Code mechanics upstream cannot carry) or a `policy` (a workflow change the port chose to keep).
+Upstream owns skill content. This port owns the Cursor-to-Claude-Code translation. It also carries named forks, each declared in [`tools/forks.json`](tools/forks.json) as a `port-feature` (Claude Code, Codex, Pi, GitHub Copilot, Droid, Muse, or MiniMax Code mechanics upstream cannot carry) or a `policy` (a workflow change the port chose to keep).
 
 Both kinds of `SKILL.md` change land here. Upstream rarely merges pull requests from outside its own team, so this port does not ask you to land a change there first. Before changing a `SKILL.md`, work out which kind yours is:
 
@@ -88,6 +88,8 @@ If you touched `plugins/pstack/hooks/`, `copilot-tools.md`, or `setup-pstack`, r
 If you touched the Grok plugin manifest, routing skill, or mapping, run `python3 tests/grok-smoke.py` with Grok Build installed. It uses an isolated home and synthetic local provider to check the routing description and explicit skill content; it does not make real model calls.
 
 If you touched `plugins/pstack/hooks/`, `minimax-tools.md`, or the plugin's manifests, run `tests/minimax-smoke.sh`. It installs `@minimax-ai/code` into a throwaway npm prefix, or uses the `mcode` that `MCODE` names, copies the checkout into a throwaway `MINIMAX_DATA_DIR` as a local plugin, and checks that MiniMax Code reads it through the Claude Code manifest with every skill and agent. It makes no model calls and needs no sign-in.
+
+If you touched `plugins/pstack/hooks/`, `droid-tools.md`, or the plugin's manifests, run `tests/droid-smoke.sh` with Droid installed (set `DROID` if the binary is not on `PATH`). It installs the checkout into a throwaway `HOME`, checks the translated skills and droids, and records what the routing hook receives and prints in a real `droid exec` session. The home has no sign-in, so it makes no model calls.
 
 If you touched `plugins/pstack/opencode/`, `plugins/pstack/hooks/session-start-opencode.md`, or `opencode-tools.md`, run `node tests/opencode-smoke.mjs` with OpenCode 2 installed (set `OPENCODE` if the binary is not on `PATH`). It loads the checkout's plugin in an isolated home against a loopback stub model, checks skill and agent registration, the routing hook and `session hook: off`, the `subagent` tool schema, `opencode session list`/`export`, and `opencode models`, and makes no real model calls.
 
@@ -174,7 +176,15 @@ So any PR that changes skill behavior is followed by a release PR. The PR itself
 
 A release is a PR of its own. `bun tools/release.mjs fold --title "<title>"` writes every fragment into a `## <version> - <title>` entry at the top of `CHANGES.md`, raises the patch number in `VERSION` (pass a version after the title to pick another), deletes the fragments, and runs `bun tools/generate.mjs` to stamp the manifests. It reads each credited fragment's PR number from the squash commit that added it, whose subject ends in `(#N)`; set `pr: N` in the frontmatter when that commit has none. A release must fold at least one fragment and add none of its own. A fragment that merges while the release PR is open stays in `changes/` for the next fold. Reorder or join the paragraphs before committing if the entry needs it. Run the full invariant script (including the behavioral leg) before merging.
 
-The `open-pstack` installer in `installer/` is versioned with the rest: the generator stamps `installer/package.json` from `VERSION`. Pushing the `vX.Y.Z` tag runs `.github/workflows/release-npm.yml`, which checks that the tag, `VERSION`, and the installer version agree, then publishes `open-pstack` to npm with provenance through trusted publishing. It skips a version npm already has. Trusted publishing is configured from the package's settings page, so the package must exist first: publish the first version by hand with `npm login` and `npm publish --access public` in `installer/`, then add this repository and `release-npm.yml` as the trusted publisher. A new trusted publisher expires unless it completes a publish within 2 days, so add it shortly before pushing the next tag. Run `npm pack --dry-run` in `installer/` to preview the tarball, which `prepack` fills with the plugin and licenses.
+The `open-pstack` installer in `installer/` is versioned with the rest: the generator stamps `installer/package.json` from `VERSION`. This repository does not publish it to npm, where the `open-pstack` name belongs to the original port. `npx` runs it from GitHub through the `bin` entry in the root `package.json`.
+
+## Merging the original port
+
+This repository keeps the full history of [pstack-claude](https://github.com/michael-denyer/pstack-claude), so its releases merge with `git merge`. Every Monday `.github/workflows/upstream-release.yml` checks for a release that is not merged here and opens an issue with the commands. Land it with a merge commit, because a squash loses the shared history.
+
+This repository numbers its own releases from 2.0.0, above the original's, because an installed copy updates only when the version changes. Each merge therefore conflicts on the version lines, and `bun tools/identity.mjs` settles those on this repository's version. `CHANGES.md` keeps the entries from both sides. Add a `changes/` fragment that names the merged release, because installed copies get the merge with this repository's next release.
+
+The same command points install commands, links and manifests at this repository. Run it after each merge, which brings the original's addresses back. `tests/identity.test.mjs` fails until you do. Do not run `tools/sync.mjs` against Cursor's repository here. Those changes arrive through the original port.
 
 ## Commit and PR style
 
@@ -184,6 +194,6 @@ The `open-pstack` installer in `installer/` is versioned with the rest: the gene
 
 ## Reporting bugs
 
-Include the pstack version, the Claude Code (or Codex, Pi, GitHub Copilot, Muse, or MiniMax Code) version, and the reproduction steps. [#22](https://github.com/michael-denyer/pstack-claude/issues/22) is the model to copy: it named versions, gave numbered steps, and included the experiment that isolated the cause.
+Include the pstack version, the Claude Code (or Codex, Pi, GitHub Copilot, Droid, Muse, or MiniMax Code) version, and the reproduction steps. [#22](https://github.com/michael-denyer/pstack-claude/issues/22) is the model to copy: it named versions, gave numbered steps, and included the experiment that isolated the cause.
 
 Reproduce the bug on the latest release before you file it, because only that release receives fixes. The [bug report form](.github/ISSUE_TEMPLATE/bug_report.yml) asks for each of these fields. An issue filed through `gh` or the API skips the form, so give the same fields in the same order.

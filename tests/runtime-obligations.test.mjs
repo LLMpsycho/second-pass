@@ -85,6 +85,7 @@ describe("declared obligations", () => {
   test("the unknowns are the ones listed here", () => {
     expect(declaredUnknowns().map((line) => line.split(": ").slice(0, 2).join(": "))).toEqual([
       "Claude Code: windowsHook",
+      "Droid: windowsHook",
       "Muse: reflect",
       "Muse: wakeUp",
       "MiniMax Code: windowsHook",
@@ -223,7 +224,7 @@ describe("a declared Windows hook form the hook source lacks", () => {
   test("fails an unknown whose hooks file has since gained a Windows form", () => {
     const over = edited(claudeHooks, (text) => text.replace('"command":', '"commandWindows": "powershell -File x.ps1", "command":'));
     expect(over[claudeHooks]).toContain("commandWindows");
-    for (const name of ["Claude Code", "MiniMax Code"]) {
+    for (const name of ["Claude Code", "MiniMax Code", "Droid"]) {
       expect(faultsOf(name, {}, over)).toEqual([
         `${name}: windowsHook declares "unknown", but ${claudeHooks} carries a Windows form, so its Windows hook is no longer unknown`,
       ]);

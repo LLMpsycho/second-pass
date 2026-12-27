@@ -1,0 +1,76 @@
+name: Upstream release
+
+# Opens one issue when the port this repository is built on has a release that
+# is not merged here yet. It does not open a pull request: the job token cannot
+# push changes to workflow files, which many of those releases contain.
+on:
+  schedule:
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    name: Report an unmerged release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # read this repository's history
+      issues: write # open or update the issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the ancestry check below reads the whole history
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          UPSTREAM: https://github.com/michael-denyer/pstack-claude
+        run: |
+          set -o pipefail
+          tags="$(git ls-remote --tags --refs "$UPSTREAM")"
+          latest="$(sed -nE 's#^.*refs/tags/(v[0-9]+\.[0-9]+\.[0-9]+)$#\1#p' <<<"$tags" | sort -V | tail -n 1)"
+          if [ -z "$latest" ]; then
+            echo "no release tags at $UPSTREAM" >&2
+            exit 1
+          fi
+          git fetch --quiet --no-tags "$UPSTREAM" "refs/tags/$latest"
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo "$latest is already merged"
+            exit 0
+          fi
+          title="Merge pstack $latest"
+          body="$RUNNER_TEMP/upstream-release.md"
+          cat >"$body" <<EOF
+          $UPSTREAM/releases/tag/$latest is not merged here yet.
+
+          \`\`\`shell
+          git switch -c upstream-$latest main
+          git fetch $UPSTREAM tag $latest
+          git merge $latest
+          bun tools/identity.mjs
+          bun tools/generate.mjs
+          bun test tests/
+          \`\`\`
+
+          The merge stops on version conflicts, which \`tools/identity.mjs\` settles. Bun reports a parse error in package.json first, and the script still runs. Fix any other conflict before the next command.
+
+          Add a \`changes/\` fragment that names $latest, so the next release here ships it.
+
+          Land it with a merge commit. A squash loses the shared history, so the next merge conflicts again and this issue reopens.
+          EOF
+          # Only the job's own issue counts, so nobody else's title can hide a release.
+          number="$(gh issue list --state open --author 'github-actions[bot]' --limit 100 --json number,title \
+            --jq '[.[] | select(.title | startswith("Merge pstack v"))][0].number // empty')"
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --title "$title" --body-file "$body"
+          else
+            gh issue create --title "$title" --body-file "$body"
+          fi
