@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Exercise the checkout's OpenCode 2 plugin against a real opencode 2.x binary
+// Exercise the OpenCode 2 plugin against a real opencode 2.x binary
 // and a loopback stub model, with no API calls or sign-in.
-// Tested against OpenCode 2.4.6 on macOS.
+// Tested against OpenCode 2.7.0 on Linux.
 //
 //   node tests/opencode-smoke.mjs
 //   OPENCODE=/path/to/opencode node tests/opencode-smoke.mjs
+//   PSTACK_PACKAGE_DIR=/path/to/unpacked/package node tests/opencode-smoke.mjs
 //   KEEP=1 node tests/opencode-smoke.mjs  # keep the temp dir; a failed run always keeps it
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -15,29 +16,31 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PROMPT = "Say DONE.";
+const RESEARCH_SKILL = "pstack-empirical-research";
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
-const pluginRoot = join(repoRoot, "plugins", "pstack");
-const pluginDir = join(pluginRoot, "opencode");
+const packageDir = resolve(process.env.PSTACK_PACKAGE_DIR || repoRoot);
+const pluginDir = join(packageDir, "plugins", "pstack", "opencode");
+const sourcePlugin = join(repoRoot, "plugins", "pstack");
 const rawBin = process.env.OPENCODE || "opencode";
 const bin = /[\\/]/.test(rawBin) ? resolve(rawBin) : rawBin;
 const keep = process.env.KEEP === "1";
 
-const expectedSkillIds = readdirSync(join(pluginRoot, "skills"), { withFileTypes: true })
-  .filter((entry) => entry.isDirectory() && existsSync(join(pluginRoot, "skills", entry.name, "SKILL.md")))
+const expectedSkillIds = readdirSync(join(sourcePlugin, "skills"), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory() && existsSync(join(sourcePlugin, "skills", entry.name, "SKILL.md")))
   .map((entry) => `pstack-${entry.name}`)
   .sort();
 
-const expectedAgentIds = readdirSync(join(pluginRoot, "agents"))
+const expectedAgentIds = readdirSync(join(sourcePlugin, "agents"))
   .filter((name) => name.endsWith(".md"))
   .map((name) => {
-    const text = readFileSync(join(pluginRoot, "agents", name), "utf8");
+    const text = readFileSync(join(sourcePlugin, "agents", name), "utf8");
     const match = /^---\r?\n[\s\S]*?^name:\s*["']?([^"'\r\n]+)["']?\s*$/m.exec(text);
     assert.ok(match, `missing name in frontmatter: plugins/pstack/agents/${name}`);
     return `pstack:${match[1].trim()}`;
   })
   .sort();
 
-function sseReply() {
+function sseReply(skillID) {
   const chunk = (delta, finish = null) => ({
     id: "probe",
     object: "chat.completion.chunk",
@@ -45,7 +48,21 @@ function sseReply() {
     model: "probe",
     choices: [{ index: 0, delta, finish_reason: finish }],
   });
-  return [chunk({ role: "assistant", content: "DONE" }), chunk({}, "stop")]
+  const response = skillID
+    ? [
+      chunk({ role: "assistant" }),
+      chunk({
+        tool_calls: [{
+          index: 0,
+          id: "probe-skill",
+          type: "function",
+          function: { name: "skill", arguments: JSON.stringify({ id: skillID }) },
+        }],
+      }),
+      chunk({}, "tool_calls"),
+    ]
+    : [chunk({ role: "assistant", content: "DONE" }), chunk({}, "stop")];
+  return response
     .map((event) => `data: ${JSON.stringify(event)}\n\n`)
     .join("") + "data: [DONE]\n\n";
 }
@@ -100,6 +117,8 @@ const work = join(root, "work");
 const evidence = join(root, "evidence");
 const configHome = join(root, "xdg", "config");
 const opencodeConfigDir = join(configHome, "opencode");
+const globalConfig = join(opencodeConfigDir, "opencode.json");
+const modelSheet = join(opencodeConfigDir, "pstack-models.md");
 for (const dir of [
   home,
   work,
@@ -163,14 +182,18 @@ const server = createServer((req, res) => {
       res.end(JSON.stringify({ object: "list", data: [{ id: "probe", object: "model", created: 0, owned_by: "probe" }] }));
       return;
     }
+    let body;
     try {
-      requests.push(JSON.parse(data));
+      body = JSON.parse(data);
+      requests.push(body);
     } catch {
       requests.push({ raw: data });
     }
     writeFileSync(join(evidence, `${activeLabel}-requests.json`), `${JSON.stringify(requests, null, 2)}\n`);
+    const invokeSkill = activeLabel === "hook-off" && body && findTool(body, "skill")
+      && !body.messages?.some((message) => message.role === "tool");
     res.writeHead(200, { "Content-Type": "text/event-stream" });
-    res.end(sseReply());
+    res.end(sseReply(invokeSkill ? RESEARCH_SKILL : undefined));
   });
 });
 
@@ -186,14 +209,14 @@ try {
   const { port } = server.address();
 
   writeFileSync(
-    join(opencodeConfigDir, "opencode.json"),
+    globalConfig,
     `${JSON.stringify({
-      plugins: [pluginDir],
-      provider: {
+      plugins: [packageDir],
+      providers: {
         probe: {
-          npm: "@ai-sdk/openai-compatible",
+          package: "@opencode/ai/providers/openai-compatible",
           name: "Probe",
-          options: { baseURL: `http://127.0.0.1:${port}/v1`, apiKey: "dummy" },
+          settings: { baseURL: `http://127.0.0.1:${port}/v1` },
           models: { probe: { name: "Probe" } },
         },
       },
@@ -229,9 +252,7 @@ try {
   for (const absent of ["run_in_background", "readonly", "directory"]) {
     assert.ok(!Object.hasOwn(props, absent), `subagent tool unexpectedly gained Claude-only parameter: ${absent}`);
   }
-  console.log(
-    `PASS: plugin loaded, mandate + ${expectedSkillIds.length} skills + ${expectedAgentIds.length} agents + subagent schema verified (${requests.length} requests)`,
-  );
+  console.log(`PASS: package export loaded, mandate + ${expectedSkillIds.length} skills + ${expectedAgentIds.length} agents + subagent schema verified`);
 
   // 4. Session listing (JSON) matches the run directory.
   const list = await runCommand("session-list", [bin, "session", "list", "--standalone", "--format", "json"]);
@@ -254,21 +275,43 @@ try {
   assert.ok(exportedText.includes("DONE"), "exported session missing assistant reply");
   console.log(`PASS: session list + export metadata and conversation verified (${session.id})`);
 
-  // 6. Models listing and `session hook: off` override with identical run flags.
+  // 6. Models listing and `session hook: off` on the manifest-free directory.
   const models = await runCommand("models", [bin, "models", "--standalone"]);
   assert.equal(models.code, 0, `models command failed: ${models.stderr}`);
   assert.ok(models.stdout.includes("probe/probe"), `expected probe/probe in models output:\n${models.stdout}`);
 
   requests.length = 0;
   activeLabel = "hook-off";
-  writeFileSync(join(opencodeConfigDir, "pstack-models.md"), "session hook: off\n");
-  const run2 = await runCommand("hook-off", runArgs);
+  const config = JSON.parse(readFileSync(globalConfig, "utf8"));
+  writeFileSync(globalConfig, JSON.stringify({ ...config, plugins: [pluginDir] }));
+  writeFileSync(modelSheet, "session hook: off\n");
+  const skillPrompt = `@${RESEARCH_SKILL} ${PROMPT}`;
+  const run2 = await runCommand("hook-off", [...runArgs.slice(0, -1), skillPrompt]);
   assert.equal(run2.code, 0, `hook-off run failed (exit ${run2.code}):\n${run2.stdout}\n${run2.stderr}`);
   assert.ok(run2.stdout.includes("DONE"), `hook-off run did not print stub reply DONE:\n${run2.stdout}`);
   const req2 = completionRequest(requests, PROMPT);
   const { sys: sys2 } = assertCatalog(req2, "hook-off");
   assert.ok(!sys2.includes("You have pstack."), "routing mandate leaked when session hook: off is set");
-  console.log(`PASS: models list and session hook: off verified (${expectedSkillIds.length} skills, ${expectedAgentIds.length} agents kept)`);
+  const skillLoaded = requests.some((request) => request.messages?.some(
+    (message) => message.role === "tool" && messageText(message.content).includes("# Empirical research"),
+  ));
+  assert.ok(skillLoaded, "skill tool did not return the empirical-research instructions");
+  console.log("PASS: local index, models list, and explicit empirical-research invocation with routing off verified");
+
+  // 7. A project can turn off the whole plugin with the documented ID switch.
+  requests.length = 0;
+  activeLabel = "plugin-off";
+  writeFileSync(modelSheet, "");
+  writeFileSync(join(work, "opencode.json"), JSON.stringify({ plugins: ["-pstack"] }));
+  const run3 = await runCommand("plugin-off", runArgs);
+  assert.equal(run3.code, 0, `plugin-off run failed (exit ${run3.code}):\n${run3.stdout}\n${run3.stderr}`);
+  const req3 = completionRequest(requests, PROMPT);
+  const sys3 = systemText(req3);
+  assert.ok(!sys3.includes("You have pstack."), "routing mandate leaked when -pstack is set");
+  assert.deepEqual(expectedSkillIds.filter((id) => sys3.includes(`<id>${id}</id>`)), [], "bundled skills remained after -pstack");
+  const agentList = findTool(req3, "subagent")?.description ?? "";
+  assert.deepEqual(expectedAgentIds.filter((id) => agentList.includes(`- ${id}:`)), [], "bundled agents remained after -pstack");
+  console.log("PASS: project -pstack disabled routing, skills, and agents");
 } catch (error) {
   failed = true;
   console.error(`FAIL: ${error.message}`);

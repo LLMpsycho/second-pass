@@ -231,7 +231,7 @@ Or, without a clone: `npx github:LLMpsycho/second-pass --only minimax`.
 <details>
 <summary><strong>OpenCode 2</strong></summary>
 
-Install, check, or update the native Git package:
+Install, check, or update the native Git package using [OpenCode's plugin commands](https://opencode.ai/docs/plugins/#manage):
 
 ```bash
 opencode plugin add 'github:LLMpsycho/second-pass#main'
@@ -239,15 +239,24 @@ opencode plugin check 'github:LLMpsycho/second-pass#main'
 opencode plugin update 'github:LLMpsycho/second-pass#main'
 ```
 
-A commit-pinned reference does not advance. If a check immediately after installation reports no package plugins, wait for the server to load it and check again.
+`plugin add` writes to the global OpenCode config. A branch reference such as `#main` follows that branch; a full commit hash pins the installed revision. If a check immediately after installation reports no package plugins, wait for the server to load it and check again.
 
 If you previously installed pstack skills into `~/.agents/skills`, inspect the links and remove only those pointing to your pstack checkout before using the plugin.
 
-The plugin registers `pstack-` skill IDs, registers the bundled agents as subagents under their Claude Code names, such as `pstack:poteto-agent`, and adds routing in root sessions. If routing is missing, run `opencode api get /api/skill` and check that each `pstack-` path belongs to this plugin. Resolve any conflicting skill before manually invoking that ID. Use `session hook: off` in the OpenCode model sheet to disable routing. To remove the plugin, remove its configured path and restart the service, or use `opencode plugin remove` with the exact Git specifier. OpenCode 1 is unsupported. See the [OpenCode mapping](plugins/pstack/skills/poteto-mode/references/opencode-tools.md).
+The plugin registers `pstack-` skill IDs, registers the bundled agents as subagents under their Claude Code names, such as `pstack:poteto-agent`, and adds routing in root sessions. If routing is missing, run `opencode api get /api/skill` and check that each `pstack-` path belongs to this plugin. Resolve any conflicting skill before manually invoking that ID. Use `session hook: off` in the OpenCode model sheet to disable routing only. To disable the whole plugin for a project, add `"-pstack"` to that project's `plugins` array. To uninstall the Git package, use `opencode plugin remove` with the exact configured specifier. OpenCode 1 is unsupported. See the [OpenCode mapping](plugins/pstack/skills/poteto-mode/references/opencode-tools.md).
 
 Or: `npx github:LLMpsycho/second-pass --only opencode`.
 
-For local development, clone the repository, then add the absolute path to `plugins/pstack/opencode` to the existing `plugins` array in `~/.config/opencode/opencode.jsonc`. On Windows, use a path such as `C:/Users/name/second-pass/plugins/pstack/opencode`. Restart OpenCode after checkout updates.
+For a local install, add the **checkout directory** to the existing `plugins` array in your global or project `opencode.json(c)`. OpenCode reads the `./server` export from the checkout's `package.json`. Relative paths resolve from the config file. Use a directory, not a path to `index.js`. For example:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["../second-pass"]
+}
+```
+
+To uninstall a local plugin, remove its entry from `plugins`. OpenCode watches config for changes. Use `opencode reload` if updates to a local checkout do not take effect.
 
 </details>
 
