@@ -499,6 +499,7 @@ describe("plan, changes, apply", () => {
   const quiet = { log: () => {} };
   const PLANNED = "plugins/pstack/skills/poteto-mode/references/licenses/LICENSE";
   const STRAY = "plugins/pstack/skills/poteto-mode/references/agents/stray.md";
+  const HELP = "plugins/pstack/skills/poteto-help/SKILL.md";
 
   test("the working tree is what the plan says", () => {
     expect(changes(repoRoot, plan(repoRoot))).toEqual([]);
@@ -561,6 +562,23 @@ describe("plan, changes, apply", () => {
     // plan() exercises VERSIONED_MANIFESTS; problems() exercises the separate
     // packaging loop. Neither may attempt read(undefined) for a skills-only row.
     expect(problems(repoRoot)).toEqual([]);
+  });
+
+  test("plan names the current VERSION in poteto-help's description, which agents list, and in its body", () => {
+    const root = repoCopy();
+    writeFileSync(join(root, "VERSION"), "99.8.7\n");
+    const changelog = join(root, "CHANGES.md");
+    writeFileSync(changelog, readFileSync(changelog, "utf8").replace(/^## /m, "## 99.8.7 - Next\n\n## "));
+    const { data, body } = parseFrontmatter(plan(root).files[HELP]);
+    expect(data.description).toContain("pstack 99.8.7");
+    expect(body).toContain("pstack 99.8.7");
+  });
+
+  test("plan refuses a poteto-help that lost a place for the version, so a release cannot ship without it", () => {
+    const root = repoCopy();
+    const path = join(root, HELP);
+    writeFileSync(path, readFileSync(path, "utf8").replace(/pstack \d+\.\d+\.\d+/, "pstack"));
+    expect(() => plan(root)).toThrow(`${HELP}: expected "pstack <version>" twice, in the description and in the body, found 1`);
   });
 
   test("plan computes from the sources, repeats itself, and writes nothing", () => {

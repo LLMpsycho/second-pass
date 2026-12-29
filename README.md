@@ -56,6 +56,8 @@ The shared `~/.agents/skills` directory (id `skills`) is never chosen by default
 
 Muse, Grok Build, MiniMax Code, Antigravity, Vibe, Freehand, and the shared skills directory install from a local copy of the plugin, so no clone is needed. `open-pstack` stages the copy that ships with it at `~/.local/share/open-pstack/pstack`, or under `XDG_DATA_HOME` when that is set, and stages a copy without `agents/` at `pstack-agy` beside `pstack` for Antigravity. To update, run the same command again, or `git pull` first in a checkout. That refreshes the staged copy, so the skill links pick up the new version and any new skills. Plugins that a harness installed itself update through that harness, as its section below describes. See [Install with open-pstack](docs/reference.md#install-with-open-pstack) for uninstalling.
 
+To see which version you have, look at the description of `poteto-help` in your agent's skill list, or ask `/poteto-help which version do I have?`.
+
 ### One harness at a time
 
 <details>

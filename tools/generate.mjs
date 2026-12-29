@@ -6,6 +6,7 @@
 //
 // Sources of truth:
 //   VERSION  -> the "version" field in the Claude Code manifests and each RUNTIMES row's manifest
+//     -> the version poteto-help's description and body name
 //   CHANGES.md must carry a heading for the current VERSION (release completeness)
 //   each skill's frontmatter (name + description) defines the shared Agent
 //   Skills boundary consumed natively by Codex, Prime, opencode, and Gemini CLI
@@ -142,6 +143,20 @@ export function stampVersion(text, version, file) {
     throw new Error(`${file}: expected exactly 1 "version" field, found ${fields.length}`);
   }
   return text.replace(/("version"\s*:\s*)"[^"]*"/, `$1"${version}"`);
+}
+
+const HELP_SKILL = `${SKILLS}/poteto-help/SKILL.md`;
+
+// poteto-help names the installed version in its description, which agents show
+// in their skill lists, and in its body, because an agent may shorten that list.
+// A skills-only install has no manifest, so it has no other copy of the version.
+function stampHelpVersion(text, version) {
+  const named = /\bpstack \d+\.\d+\.\d+\b/g;
+  const found = [...text.matchAll(named)].length;
+  if (found !== 2) {
+    throw new Error(`${HELP_SKILL}: expected "pstack <version>" twice, in the description and in the body, found ${found}`);
+  }
+  return text.replace(named, `pstack ${version}`);
 }
 
 // Plugin auto-update installs by version number (CONTRIBUTING, Releasing), so
@@ -479,6 +494,7 @@ export function plan(root, models) {
     files[rel] = text;
   };
   for (const file of VERSIONED_MANIFESTS) stamp(file, (text) => stampVersion(text, version, file));
+  stamp(HELP_SKILL, (text) => stampHelpVersion(text, version));
   for (const file of new Set(regions(models).map((r) => r.file))) stamp(file, (text) => applyRegions(file, text, models));
   for (const [file, line] of loadLeadLines(root)) {
     stamp(file, (text) => {
