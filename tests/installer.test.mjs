@@ -616,7 +616,7 @@ describe("open-pstack CLI", () => {
     const tarball = scratch("open-pstack-tarball-");
     const npmCache = scratch("open-pstack-npm-cache-");
     const packed = ["installer/bin", "installer/lib", "installer/scripts", "installer/package.json", "plugins/pstack"];
-    const notices = ["LICENSE", "LICENSE-cursor-team-kit", "LICENSE-thermos", "NOTICE.md", "NOTICE-skills.md"];
+    const notices = ["LICENSE", "LICENSE-cursor-team-kit", "LICENSE-dannymac180-skills", "LICENSE-thermos", "NOTICE.md", "NOTICE-skills.md"];
     for (const path of [...packed, ...notices]) {
       cpSync(join(repoRoot, path), join(repo, path), { recursive: true, filter: withoutNodeModules(repoRoot) });
     }

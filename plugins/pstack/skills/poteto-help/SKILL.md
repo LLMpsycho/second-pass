@@ -82,6 +82,7 @@ The default answer is `/poteto-mode`, which runs most of the others when its ste
 | Show a TLA+ model or a Lean 4 proof as Mermaid charts, with the shortest path to each rule break or unproven gap | [`/statechart`](../statechart/SKILL.md) |
 | Vet a performance number before reporting or acting on it | [`/benchmark-checklist`](../benchmark-checklist/SKILL.md) |
 | Find what is worth changing in a codebase that works, when nobody has named a problem | [`/improve`](../improve/SKILL.md) |
+| Decide whether one proposal is worth doing, such as a feature, a dependency, or an architecture change, by trying to rule it out with a real check | [`/empirical-research`](../empirical-research/SKILL.md) |
 | Run a large or cross-cutting change, or one to review after stepping away | [`/figure-it-out`](../figure-it-out/SKILL.md) |
 | Keep a decision log during a run, and review it afterward | [`/show-me-your-work`](../show-me-your-work/SKILL.md) |
 | Pick a model for each role and a default effort | [`/setup-pstack`](../setup-pstack/SKILL.md) |

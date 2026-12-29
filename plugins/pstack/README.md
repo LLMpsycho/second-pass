@@ -24,4 +24,4 @@ pstack has no server or telemetry. Anything its skills ask your agent to read, i
 
 ## License
 
-MIT for this port and its additions, © 2026 Michael Denyer. Original pstack © 2026 Lauren Tan; imported cursor-team-kit skills © 2026 Cursor. See [NOTICE.md](https://github.com/LLMpsycho/second-pass/blob/main/NOTICE.md).
+MIT for this port and its additions, © 2026 Michael Denyer. Original pstack © 2026 Lauren Tan; imported cursor-team-kit skills © 2026 Cursor; imported `empirical-research` skill © 2026 Dan McAteer. See [NOTICE.md](https://github.com/LLMpsycho/second-pass/blob/main/NOTICE.md).

@@ -23,8 +23,8 @@
 //   plugins/pstack/models.json's roles, again
 //     -> the role list in setup-pstack's scripts/sheet.awk, which checks a Copilot sheet
 //     -> the list of skills that dispatch on role models in hooks/session-start-copilot.md
-//   plugins/pstack/agents/comment-sicko.md, LICENSE, LICENSE-cursor-team-kit,
-//   and NOTICE-skills.md
+//   plugins/pstack/agents/comment-sicko.md, LICENSE, each LICENSE-* file, and
+//   NOTICE-skills.md
 //     -> portable copies under poteto-mode/references/{agents,licenses}/
 //   each principle-* skill name
 //     -> its agents/openai.yaml, which keeps it out of Codex's implicit catalog
@@ -109,6 +109,10 @@ export const PORTABLE_ASSETS = [
   {
     source: "LICENSE-cursor-team-kit",
     target: "poteto-mode/references/licenses/LICENSE-cursor-team-kit",
+  },
+  {
+    source: "LICENSE-dannymac180-skills",
+    target: "poteto-mode/references/licenses/LICENSE-dannymac180-skills",
   },
   { source: "LICENSE-thermos", target: "poteto-mode/references/licenses/LICENSE-thermos" },
   { source: "NOTICE-skills.md", target: "poteto-mode/references/licenses/NOTICE.md" },

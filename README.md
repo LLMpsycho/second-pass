@@ -1,8 +1,9 @@
 # second-pass
 
-second-pass is [pstack-claude](https://github.com/michael-denyer/pstack-claude) with two additions:
+second-pass is [pstack-claude](https://github.com/michael-denyer/pstack-claude) with three additions:
 
 - **`/improve`** finds what is worth changing in a codebase that already works. It picks where to look from evidence, tries to disprove each idea, and keeps only the changes it can prove.
+- **`/empirical-research`** decides whether a proposal, such as a feature or a dependency, is worth doing. It judges the proposal by your project's own principles and goals, runs the cheapest check that could rule it out, and answers adopt, adapt, reject, or escalate. Dan McAteer wrote it in [DannyMac180/skills](https://github.com/DannyMac180/skills).
 - **Droid support** installs the plugin on Factory's Droid with `droid plugin`.
 
 The plugin it installs is still named `pstack`, so every pstack command works as before.
@@ -387,4 +388,4 @@ Thanks for helping make this port better. Bug reports, documentation fixes, and 
 
 ## License
 
-This repository is [MIT-licensed](LICENSE). It is built on [pstack-claude](https://github.com/michael-denyer/pstack-claude), © 2026 Michael Denyer. Original pstack © 2026 Lauren Tan; imported cursor-team-kit and thermos skills © 2026 Cursor. See [LICENSE-cursor-team-kit](LICENSE-cursor-team-kit), [LICENSE-thermos](LICENSE-thermos), and [NOTICE.md](NOTICE.md).
+This repository is [MIT-licensed](LICENSE). It is built on [pstack-claude](https://github.com/michael-denyer/pstack-claude), © 2026 Michael Denyer. Original pstack © 2026 Lauren Tan; imported cursor-team-kit and thermos skills © 2026 Cursor; imported `empirical-research` skill © 2026 Dan McAteer. See [LICENSE-cursor-team-kit](LICENSE-cursor-team-kit), [LICENSE-dannymac180-skills](LICENSE-dannymac180-skills), [LICENSE-thermos](LICENSE-thermos), and [NOTICE.md](NOTICE.md).

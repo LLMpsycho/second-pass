@@ -27,6 +27,7 @@ This plugin is a port of upstream MIT-licensed work. The port's modifications an
 | `plugins/pstack/skills/statechart/`, `plugins/pstack/skills/ketchup-video/` (v0.15.31 and v0.15.32 additions) | [cursor/plugins/pstack @ e73df47](https://github.com/cursor/plugins/tree/e73df47/pstack) | (c) 2026 Lauren Tan | MIT | [LICENSE](LICENSE) |
 | `plugins/pstack/skills/reframe/` (v0.15.48 addition) | [cursor/plugins/pstack @ ca782ed](https://github.com/cursor/plugins/tree/ca782ed/pstack) | (c) 2026 Lauren Tan | MIT | [LICENSE](LICENSE) |
 | `plugins/pstack/skills/no-prose/` (v0.15.51 addition) | [cursor/plugins/pstack @ b87eb86](https://github.com/cursor/plugins/tree/b87eb86/pstack) | (c) 2026 Lauren Tan | MIT | [LICENSE](LICENSE) |
+| `plugins/pstack/skills/empirical-research/` | [DannyMac180/skills/empirical-research @ c664d65](https://github.com/DannyMac180/skills/tree/c664d65d44b9a222ff0e928cd814f8627957166e/empirical-research) | (c) 2026 Dan McAteer | MIT | [LICENSE-dannymac180-skills](LICENSE-dannymac180-skills) |
 
 ## What changed in the port
 
@@ -38,6 +39,7 @@ Summary of structural changes:
 - `.claude-plugin/marketplace.json` added at repo root so the repo is installable via `/plugin marketplace add`. The marketplace's single plugin entry sources from `./plugins/pstack`.
 - Six skills imported from `cursor-team-kit`: `deslop`, `make-pr-easy-to-review`, `fix-ci`, `fix-merge-conflicts`, `get-pr-comments`, `what-did-i-get-done`. Five are copied verbatim with no rewiring needed. `deslop` is a policy fork that `tools/forks.json` declares.
 - Three skills and two agents imported from `thermos`: `thermos`, `thermo-nuclear-review`, `thermo-nuclear-code-quality-review`, `thermo-nuclear-review-subagent`, and `thermo-nuclear-code-quality-review-subagent`. The skills' `subagent_type` values take the `pstack:` namespace, and the agents' parent-orchestration notes name Claude Code's tools; `tools/substitutions.json` lists each rewrite.
+- One skill imported from [DannyMac180/skills](https://github.com/DannyMac180/skills): `empirical-research`, copied verbatim. `tools/sync.mjs` reads only Cursor's repository, so update this skill by hand: copy the new file, then change the commit in the table above.
 - `plugins/pstack/skills/babysit/` is independently authored as the Claude Code analog of Cursor's `/babysit` built-in. It has no upstream pstack equivalent; its workflow is informed by Cursor's public `/babysit` behavior. No code or prose was copied from any source.
 - `plugins/pstack/skills/poteto-mode/scripts/` is vendored from upstream (`watch-pr`, `bootstrap.ts`, `package.json`, `bun.lock`). `worktree-audit.mjs` is a port-only rewrite of upstream's `worktree-audit.sh`, which `tools/upstream.json` excludes from sync; it reads the Claude Code, Codex, and Pi transcript directories instead of Cursor's and reports prunable worktrees. The port edits upstream files here and adds files of its own, such as `watch-pr/shipping.ts`. [`tools/forks.json`](tools/forks.json) lists each edited upstream file with the reason for the edit. `bun tools/sync.mjs pstack <pinned sha> --dry-run`, with the SHA from [`tools/upstream.json`](tools/upstream.json), prints those files with their changed-line counts, then lists the port-only files. The files on neither list are upstream's code under the upstream MIT license.
 - `plugins/pstack/agents/comment-sicko.md` is upstream's `Comment Sicko` agent, renamed to `comment-sicko` so the name works as a Claude Code `subagent_type`. The body is verbatim.
@@ -61,4 +63,4 @@ Port-authored files covered by this notice include:
 - `README.md`
 - `CHANGES.md`
 
-`LICENSE-cursor-team-kit` and `LICENSE-thermos` are copied verbatim from upstream cursor-team-kit and thermos rather than authored for this port.
+`LICENSE-cursor-team-kit`, `LICENSE-dannymac180-skills`, and `LICENSE-thermos` are copied verbatim from upstream cursor-team-kit, DannyMac180/skills, and thermos rather than authored for this port.

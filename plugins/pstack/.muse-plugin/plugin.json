@@ -66,6 +66,11 @@
         "enabledDefault": true
       },
       {
+        "id": "empirical-research",
+        "path": "skills/empirical-research/SKILL.md",
+        "enabledDefault": true
+      },
+      {
         "id": "figure-it-out",
         "path": "skills/figure-it-out/SKILL.md",
         "enabledDefault": true

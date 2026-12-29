@@ -19,6 +19,7 @@ cpSync(pluginSource, join(installer, "plugin"), {
 const besidePackage = [
   "LICENSE",
   "LICENSE-cursor-team-kit",
+  "LICENSE-dannymac180-skills",
   "LICENSE-thermos",
   "NOTICE.md",
   "NOTICE-skills.md",
