@@ -41,7 +41,7 @@ const expectedAgentIds = readdirSync(join(sourcePlugin, "agents"))
   })
   .sort();
 
-function sseReply(skillID) {
+function sseReply(toolCall) {
   const chunk = (delta, finish = null) => ({
     id: "probe",
     object: "chat.completion.chunk",
@@ -49,7 +49,7 @@ function sseReply(skillID) {
     model: "probe",
     choices: [{ index: 0, delta, finish_reason: finish }],
   });
-  const response = skillID
+  const response = toolCall
     ? [
       chunk({ role: "assistant" }),
       chunk({
@@ -57,7 +57,7 @@ function sseReply(skillID) {
           index: 0,
           id: "probe-skill",
           type: "function",
-          function: { name: "skill", arguments: JSON.stringify({ id: skillID }) },
+          function: { name: toolCall.name, arguments: JSON.stringify(toolCall.input) },
         }],
       }),
       chunk({}, "tool_calls"),
@@ -191,10 +191,17 @@ const server = createServer((req, res) => {
       requests.push({ raw: data });
     }
     writeFileSync(join(evidence, `${activeLabel}-requests.json`), `${JSON.stringify(requests, null, 2)}\n`);
-    const invokeSkill = activeLabel === "hook-off" && body && findTool(body, "skill")
-      && !body.messages?.some((message) => message.role === "tool");
+    let toolCall;
+    if (body && !body.messages?.some((message) => message.role === "tool")) {
+      if (activeLabel === "hook-off" && findTool(body, "skill")) {
+        toolCall = { name: "skill", input: { id: RESEARCH_SKILL } };
+      }
+      if (activeLabel === "brain-write" && findTool(body, "write")) {
+        toolCall = { name: "write", input: { path: join(work, "brain", "decision.md"), content: "# Test decision\n" } };
+      }
+    }
     res.writeHead(200, { "Content-Type": "text/event-stream" });
-    res.end(sseReply(invokeSkill ? RESEARCH_SKILL : undefined));
+    res.end(sseReply(toolCall));
   });
 });
 
@@ -299,7 +306,25 @@ try {
   assert.ok(skillLoaded, "skill tool did not return the empirical-research instructions");
   console.log("PASS: local index, models list, and explicit empirical-research invocation with routing off verified");
 
-  // 7. A project can turn off the whole plugin with the documented ID switch.
+  // A native edit indexes an opted-in vault, and a new process can read it.
+  const init = await runCommand("git-init", ["git", "init", "-q"]);
+  assert.equal(init.code, 0, init.stderr);
+  const vaultCli = join(packageDir, "plugins", "pstack", "skills", "brain", "scripts", "vault.mjs");
+  const enable = await runCommand("brain-init", [process.execPath, vaultCli, "init"]);
+  assert.equal(enable.code, 0, enable.stderr);
+  requests.length = 0;
+  activeLabel = "brain-write";
+  const note = await runCommand("brain-write", runArgs);
+  assert.equal(note.code, 0, note.stderr);
+  assert.equal(readFileSync(join(work, "brain", "decision.md"), "utf8"), "# Test decision\n");
+  const index = await runCommand("brain-check", [process.execPath, vaultCli, "check"]);
+  assert.equal(index.code, 0, index.stderr);
+  const memory = await runCommand("brain-list", [process.execPath, vaultCli, "list"]);
+  assert.equal(memory.code, 0, memory.stderr);
+  assert.match(memory.stdout, /\(decision\.md\)/);
+  console.log("PASS: an OpenCode write refreshed the vault, and a fresh process found the note");
+
+  // A project can turn off the whole plugin with the documented ID switch.
   requests.length = 0;
   activeLabel = "plugin-off";
   writeFileSync(modelSheet, "");

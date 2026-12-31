@@ -1,5 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import plugin from "../plugins/pstack/opencode/index.js";
 import { fileURLToPath } from "node:url";
@@ -25,21 +26,42 @@ function agentEditor(agents) {
   };
 }
 
-async function setup(skills = new Map(), agents = new Map()) {
+async function setup(skills = new Map(), agents = new Map(), directory) {
   let context;
+  let afterEdit;
   await plugin.setup({
     skill: {
       transform: async (apply) => apply({ get: (id) => skills.get(id), add: (skill) => skills.set(skill.id, skill) }),
       list: async () => ({ data: [...skills.values()] }),
     },
     agent: { transform: async (apply) => apply(agentEditor(agents)) },
+    tool: { hook: async (_name, callback) => { afterEdit = callback; } },
     session: {
       hook: async (_name, callback) => { context = callback; },
-      get: async ({ sessionID }) => sessionID === "child" ? { parentID: "root" } : {},
+      get: async ({ sessionID }) => sessionID === "child" ? { parentID: "root" } : { location: { directory } },
     },
   });
-  return { skills, agents, context };
+  return { skills, agents, context, afterEdit };
 }
+
+test("updates the opted-in vault after an OpenCode note edit in the session's worktree", async () => {
+  const directory = scratch("pstack-opencode-brain-");
+  expect(spawnSync("git", ["init", "-q", directory]).status).toBe(0);
+  const vault = fileURLToPath(new URL("../plugins/pstack/skills/brain/scripts/vault.mjs", import.meta.url));
+  expect(spawnSync("node", [vault, "init"], { cwd: directory }).status).toBe(0);
+  const note = join(directory, "brain", "scope.md");
+  const index = join(directory, "brain", "index.md");
+  writeFileSync(note, "# Scope\n");
+
+  const { afterEdit } = await setup(new Map(), new Map(), directory);
+  const event = { sessionID: "root", tool: "write", input: { path: note } };
+  await afterEdit({ ...event, status: "error" });
+  expect(readFileSync(index, "utf8")).not.toContain("(scope.md)");
+  await afterEdit({ ...event, status: "completed", result: { metadata: { files: [{ file: "gpu:/brain/scope.md" }] } } });
+  expect(readFileSync(index, "utf8")).not.toContain("(scope.md)");
+  await afterEdit({ ...event, status: "completed", result: { metadata: { files: [{ file: "brain/scope.md" }] } } });
+  expect(readFileSync(index, "utf8")).toContain("(scope.md)");
+});
 
 test("registers each bundled agent as a subagent under its Claude Code name", async () => {
   const { agents } = await setup();

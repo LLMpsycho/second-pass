@@ -41,6 +41,21 @@
         "enabledDefault": true
       },
       {
+        "id": "brain",
+        "path": "skills/brain/SKILL.md",
+        "enabledDefault": true
+      },
+      {
+        "id": "brain-plan",
+        "path": "skills/brain-plan/SKILL.md",
+        "enabledDefault": true
+      },
+      {
+        "id": "brain-review",
+        "path": "skills/brain-review/SKILL.md",
+        "enabledDefault": true
+      },
+      {
         "id": "bro",
         "path": "skills/bro/SKILL.md",
         "enabledDefault": true
@@ -133,6 +148,11 @@
       {
         "id": "make-pr-easy-to-review",
         "path": "skills/make-pr-easy-to-review/SKILL.md",
+        "enabledDefault": true
+      },
+      {
+        "id": "meditate",
+        "path": "skills/meditate/SKILL.md",
         "enabledDefault": true
       },
       {
@@ -288,6 +308,11 @@
       {
         "id": "reframe",
         "path": "skills/reframe/SKILL.md",
+        "enabledDefault": true
+      },
+      {
+        "id": "ruminate",
+        "path": "skills/ruminate/SKILL.md",
         "enabledDefault": true
       },
       {

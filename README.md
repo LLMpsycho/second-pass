@@ -1,9 +1,10 @@
 # second-pass
 
-second-pass is [pstack-claude](https://github.com/michael-denyer/pstack-claude) with three additions:
+second-pass is [pstack-claude](https://github.com/michael-denyer/pstack-claude) with these additions:
 
 - **`/improve`** finds what is worth changing in a codebase that already works. It picks where to look from evidence, tries to disprove each idea, and keeps only the changes it can prove.
-- **`/empirical-research`** decides whether a proposal, such as a feature or a dependency, is worth doing. It judges the proposal by your project's own principles and goals, runs the cheapest check that could rule it out, and answers adopt, adapt, reject, or escalate. Dan McAteer wrote it in [DannyMac180/skills](https://github.com/DannyMac180/skills).
+- **[Empirical research](#empirical-research)** tests whether a specific proposal is worth adopting.
+- **[Brainmaxxing](#brainmaxxing)** keeps verified project knowledge in a Markdown vault that pstack can consult across sessions.
 - **Droid support** installs the plugin on Factory's Droid with `droid plugin`.
 
 The plugin it installs is still named `pstack`, so every pstack command works as before.
@@ -15,6 +16,37 @@ Lauren Tan's [pstack](https://github.com/cursor/plugins/tree/main/pstack) is an 
 Tell `poteto-mode` your goal and it will invoke the correct workflow for the task. It keeps your code concise, simple and verified.
 
 For concurrency bugs and invariants that tests cannot reach, `/create-formal-verification-skill` picks the riskiest property in your code, verifies it with a tool that fits, and leaves a project skill the next agent reruns. The separate [agent-formal-verify](https://github.com/michael-denyer/agent-formal-verify) plugin goes deeper on the method, with guided TLA+ model checking, Lean proofs, and Kani for Rust.
+
+## Empirical research
+
+Use [`/empirical-research`](plugins/pstack/skills/empirical-research/SKILL.md) when you have a proposal to test. For example, ask:
+
+> Should we replace the current Markdown parser? Check whether the proposed parser preserves our existing links and frontmatter.
+
+The skill compares the proposal with current behavior using your project's goals and constraints. It runs the cheapest check that could rule the proposal out, then tests the strongest case against its initial verdict. You get one recommendation: **adopt**, **adapt**, **reject**, or **escalate**, with the evidence and what could change the answer. A verdict does not start implementation.
+
+Use `/improve` when you want pstack to find what is worth changing. On OpenCode, invoke `@pstack-empirical-research`; on Claude Code, use `/pstack:empirical-research`. The skill comes from [Dan McAteer's `empirical-research`](https://github.com/DannyMac180/skills/tree/main/empirical-research).
+
+## Brainmaxxing
+
+Use [Brainmaxxing](https://github.com/poteto/brainmaxxing) to carry verified project decisions, design rules, and codebase gotchas into future sessions.
+
+1. From your Git worktree, ask pstack to **enable the brain for this project**. On OpenCode, use `@pstack-brain enable the brain for this project`. On Claude Code, use `/pstack:brain enable the brain for this project`.
+2. pstack creates `brain/index.md`. If you already use an Obsidian vault at `brain/`, pstack adds its own section and preserves your index text.
+3. Ask pstack to remember a verified fact, such as which package smoke test to run before release. Notes are ordinary Markdown files, for example `brain/decisions/plugin-packaging.md`. Poteto mode and `/recall` can find the note in a later session.
+
+| Skill | Use it to |
+| --- | --- |
+| `/brain` | Enable the vault, find or save a note, or refresh the index. |
+| `/reflect` | Propose durable notes from the current session. |
+| `/ruminate` | Find recurring lessons in a bounded set of past sessions from this worktree. |
+| `/meditate` | Check for stale or duplicate notes and conflicts with project guidance. |
+| `/brain-plan` | Save a phased plan grounded in the project's verified decisions. |
+| `/brain-review` | Review a diff or plan against those decisions and current code. |
+
+Reflection, history review, and vault audits propose changes for approval. The vault stays in the worktree unless you choose to track the files in Git. It needs Git and Node. Obsidian is optional. `/ruminate` reports when it cannot verify the runtime's session history.
+
+Claude Code refreshes the index after supported note edits. OpenCode does the same when it can verify an absolute local edit path. If you edit, move, or delete notes outside those tools, ask `/brain` to refresh the index.
 
 ## Built for Claude Code
 

@@ -1,6 +1,6 @@
 # NOTICE for the skills-only distribution
 
-This distribution contains MIT-licensed work from four upstream sources. The copyright notices and license terms travel beside this file.
+This distribution contains MIT-licensed work from the sources below. The copyright notices and license terms travel beside this file.
 
 ## Upstream sources
 
@@ -10,5 +10,6 @@ This distribution contains MIT-licensed work from four upstream sources. The cop
 | `deslop`, `make-pr-easy-to-review`, `fix-ci`, `fix-merge-conflicts`, `get-pr-comments`, and `what-did-i-get-done` | [cursor/plugins/cursor-team-kit](https://github.com/cursor/plugins/tree/e46364b8be46000b7df0f260550cd712afbb8d36/cursor-team-kit) | (c) 2026 Cursor | [MIT](LICENSE-cursor-team-kit) |
 | `thermos`, `thermo-nuclear-review`, `thermo-nuclear-code-quality-review`, and the `thermo-nuclear-review-subagent` and `thermo-nuclear-code-quality-review-subagent` definitions | [cursor/plugins/thermos](https://github.com/cursor/plugins/tree/118e73b0e196e4d49d5aade7ce6dd8985a621f68/thermos) | (c) 2026 Cursor | [MIT](LICENSE-thermos) |
 | `empirical-research` | [DannyMac180/skills](https://github.com/DannyMac180/skills/tree/c664d65d44b9a222ff0e928cd814f8627957166e/empirical-research) | (c) 2026 Dan McAteer | [MIT](LICENSE-dannymac180-skills) |
+| Brainmaxxing vault workflows | [poteto/brainmaxxing](https://github.com/poteto/brainmaxxing/tree/ec4d8e43dee639d6f5d94aed3ca16af7b298ecfc) | (c) 2026 Lauren Tan | [MIT](LICENSE) |
 
 The pstack-claude port changes runtime names, tool calls, model defaults, and supporting prose. The port's modifications and additions are (c) 2026 Michael Denyer under the same [MIT license](LICENSE). The [repository notice](https://github.com/michael-denyer/pstack-claude/blob/main/NOTICE.md) records full provenance. The [change log](https://github.com/michael-denyer/pstack-claude/blob/main/CHANGES.md) records each release, and [`tools/forks.json`](https://github.com/michael-denyer/pstack-claude/blob/main/tools/forks.json) names each file the port forks and why.
