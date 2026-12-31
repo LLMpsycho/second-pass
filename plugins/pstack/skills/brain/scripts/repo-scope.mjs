@@ -155,15 +155,24 @@ function readSetting(path, root) {
 // rename, so a reader never sees a partial file. When two writers enable the same checkout, the
 // last complete file stays.
 function writeSetting(path, setting) {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const temporary = `${path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
   try {
-    writeFileSync(temporary, `${JSON.stringify(setting, null, 2)}\n`, { mode: 0o600, flag: "wx" });
-    renameSync(temporary, path);
-  } finally {
-    rmSync(temporary, { force: true });
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    try {
+      writeFileSync(temporary, `${JSON.stringify(setting, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+      renameSync(temporary, path);
+    } finally {
+      rmSync(temporary, { force: true });
+    }
+  } catch (error) {
+    throw unwritable(path, error);
   }
 }
+
+// The operator has to repair a settings location that the file system refuses, so the message
+// names the directory and the system's error code.
+const unwritable = (path, error) =>
+  unavailable(`The Brain settings directory ${dirname(path)} cannot be changed (${typeof error?.code === "string" ? error.code : "unknown error"}).`);
 
 function scopeOf({ root, worktree }, repo) {
   const project = repo.slice(repo.lastIndexOf("/") + 1);
@@ -228,7 +237,7 @@ export function disableScope({ directory, readEnv, home }) {
     rmSync(path);
     return { root, removed: true };
   } catch (error) {
-    if (error.code !== "ENOENT") throw error;
+    if (error.code !== "ENOENT") throw unwritable(path, error);
     return { root, removed: false };
   }
 }
