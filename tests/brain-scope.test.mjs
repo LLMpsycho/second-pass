@@ -174,8 +174,11 @@ test("a directory outside the checkout gets no scope when Git reports the checko
   const pointing = scratch("pstack-brain-forged-");
   writeFileSync(join(pointing, ".git"), `gitdir: ${gitDir}\n`);
   await expectDenied(workspace, pointing, "core.worktree in the repository");
+  expect(fixture.requests).toEqual([]);
+  // The checkout itself keeps its scope with this setting.
   expect((await brain(["status"])).json).toMatchObject({ status: "ok", enabled: true });
   config("--unset", "core.worktree");
+  const before = fixture.requests.length;
 
   // core.worktree in a forged Git directory: a repository with per-worktree configuration reads it.
   config("extensions.worktreeConfig", "true");
@@ -186,7 +189,7 @@ test("a directory outside the checkout gets no scope when Git reports the checko
   writeFileSync(join(own, ".git", "config.worktree"), `[core]\n\tworktree = ${root}\n`);
   await expectDenied(workspace, own, "core.worktree in a forged Git directory");
 
-  expect(fixture.requests).toEqual([]);
+  expect(fixture.requests).toHaveLength(before);
   expect((await brain(["status"])).json).toMatchObject({ status: "ok", enabled: true });
 }, 60_000);
 
