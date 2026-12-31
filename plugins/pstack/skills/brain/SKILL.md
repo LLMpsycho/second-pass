@@ -44,7 +44,7 @@ Enabling is the operator's decision. The `enable` command records the checkout i
 ## Read records
 
 1. Call `status`. If it answers `disabled`, continue without Brain. If the user asked for a Brain operation, tell the user that Brain is not enabled for this checkout.
-2. Call `list`. Narrow it with `kind`, or with `query`, which matches a title, a topic, a source, or the text. Each topic shows its `heads`. A head is the current record of its topic. The listing leaves out a record that a later record supersedes.
+2. Call `list`. Narrow it with `kind`, or with `query`, which matches a title, a topic, a source, or the text. A topic with a matching head is listed with all of its heads. Each topic shows its `heads`. A head is the current record of its topic. The listing leaves out a record that a later record supersedes.
 3. Call `get` for only the records that the task needs. `get` returns the exact text that was saved. To read an earlier record of a topic, call `get` with an ID from the head's `supersedes`.
 
 Check the listing before you rely on it:
@@ -71,7 +71,7 @@ Keep one topic per record. State the verified fact or decision, why it matters, 
 | `text` | At most 200,000 bytes of UTF-8. Brain stores the text exactly as given. |
 | `sources` | At most 20 pointers, each one line of at most 300 characters. On the CLI, repeat `--source`. |
 | `supersedes` | The IDs of the current heads that this record replaces. On the CLI, repeat `--supersedes`. Leave it out for a new topic. |
-| `provenance` | Set it to attach the current branch and commit. On the CLI, pass `--provenance`. A `plan` always carries its branch and commit. |
+| `provenance` | Set it to attach the current branch and commit. Set it for evidence that holds only for this branch or worktree, such as a finding about code that is not merged. On the CLI, pass `--provenance`. A `plan` always carries its branch and commit. |
 
 Call `list` before you save, so that you know whether the topic exists. If `status` reports `writable: false`, a save answers `denied`, so say that before you propose a record.
 
@@ -87,10 +87,10 @@ On the CLI, pass the text on standard input through a quoted here-document, so t
 | --- | --- | --- |
 | `ok` | The read, the `enable`, or the `disable` succeeded. | Use the result. |
 | `stored` | The record is in the bank, and Brain read its exact text back. `alreadyStored: true` means that an earlier save stored it. | Report the record's `id`. |
-| `pending` | Hindsight has not confirmed the save. | Run the same save again with nothing changed, `attempt` included. The save recomputes the same IDs, so the second run learns the result of the first. If the result is still `pending`, report that and continue. |
-| `failed` | Hindsight did not store the record. | Only now, save again with `attempt` set to the `nextAttempt` that the result names. Change nothing else. |
+| `pending` | Hindsight has not confirmed the save. | Run the same save again with nothing changed, `attempt` included. The save recomputes the same IDs, so the second run learns the result of the first. If the result is still `pending`, report that and continue. A `plan`, or a record with `provenance`, takes its ID from the current commit too. If the commit changed since the first run, call `get` with the `id` from the `pending` result instead. |
+| `failed` | Hindsight did not store the record. | Only now, save again with `attempt` set to the `nextAttempt` that the result names. Change nothing else. A result without `nextAttempt` means that the attempt limit is reached. Report it. |
 | `disabled` | Brain is not enabled for this checkout. | Continue without Brain. Do not enable it unless the user asks. |
-| `denied` | A setting forbids the operation, or Brain cannot verify the checkout. Examples are Hindsight's `disabled` or `writeTools: false` setting, a Hindsight configuration that Brain cannot resolve, and an `origin` that no longer matches the enabled repository. | Report the `message`. Do not work around the setting. |
+| `denied` | A setting forbids the operation, or Brain cannot verify the checkout. Examples are Hindsight's `disabled` or `writeTools: false` setting, a Hindsight configuration that Brain cannot resolve, an `origin` that no longer matches the enabled repository, and a directory that is not a worktree of the enabled checkout. | Report the `message`. Do not work around the setting. If the message says that the repository changed after the permission was given, call the tool again, so that the request names the current repository. |
 | `unavailable` | Git, the Hindsight configuration file, or the server is missing or does not answer. | Report the `message` and continue. |
 | `conflict` | The state of the bank forbids the save, or a stored document fails verification. For a save, `supersedes` is not exactly the current heads, the listing or the lineage of the topic cannot be verified, or the `attempt` number is not allowed yet. | A refused save stored nothing. Call `list` again and show the user the current heads. A correction against another head needs a new approval. Do not use a document that fails verification. |
 | `invalid` | The input is malformed, or the ID names no record of this project. An ID from another project answers `invalid` too. | Correct the input. |
