@@ -1,6 +1,7 @@
 // Enablement and project scope: which checkout may read and write which records.
 import { expect, onTestFinished, test } from "bun:test";
-import { copyFileSync, existsSync, readFileSync, renameSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startFixture } from "./brain-fixture.mjs";
 import { createWorkspace, git, ORIGIN, saveArgs, TAGS } from "./brain-harness.mjs";
@@ -173,6 +174,33 @@ test("inherited GIT_DIR and GIT_WORK_TREE are ignored", async () => {
   expect((await acme.brain(["status"], { env })).json).toMatchObject({ status: "ok", repo: "github.com/acme/widgets" });
   expect((await other.brain(["status"], { env: { GIT_DIR: join(acme.root, ".git"), GIT_WORK_TREE: acme.root } })).json)
     .toMatchObject({ status: "disabled", enabled: false });
+}, 30_000);
+
+test("the Git child receives none of the caller's secrets", async () => {
+  const { workspace } = await setup();
+  const { brain } = workspace.checkout({ origin: ORIGIN });
+  // A wrapper named git, first on PATH, records the environment it was started with.
+  const bin = scratch("pstack-brain-bin-");
+  const seen = join(bin, "environment.txt");
+  const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(bin, "git"), `#!/bin/sh\nenv >> '${seen}'\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
+  const env = {
+    PATH: `${bin}:${workspace.env.PATH}`,
+    HINDSIGHT_API_TOKEN: "token-secret-value",
+    GIT_DIR: join(bin, "elsewhere.git"),
+    AWS_SECRET_ACCESS_KEY: "unrelated-secret-value",
+  };
+  expect(outcome(await brain(["enable"], { env }))).toEqual([0, "ok"]);
+  expect(outcome(await brain(["status"], { env }))).toEqual([0, "ok"]);
+  const plan = await brain(saveArgs({ kind: "plan", topic: "environment", title: "Environment" }), { input: "Body.", env });
+  expect(outcome(plan), plan.stdout + plan.stderr).toEqual([0, "stored"]);
+
+  const recorded = readFileSync(seen, "utf8");
+  expect(recorded).toContain(`HOME=${workspace.home}\n`);
+  expect(recorded).toContain(`XDG_CONFIG_HOME=${workspace.env.XDG_CONFIG_HOME}\n`);
+  for (const leaked of ["HINDSIGHT_API_TOKEN", "token-secret-value", "GIT_DIR", "AWS_SECRET_ACCESS_KEY", "unrelated-secret-value", "HINDSIGHT_CONFIG"]) {
+    expect(recorded, leaked).not.toContain(leaked);
+  }
 }, 30_000);
 
 test("a settings path inside the checkout is denied", async () => {
