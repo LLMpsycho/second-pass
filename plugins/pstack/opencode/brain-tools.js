@@ -3,7 +3,7 @@
 // store contact Hindsight. A refused permission ends the call: nothing here reaches the store by
 // another route. Enabling Brain stays an operator command of the brain CLI, so no tool does it.
 import { homedir } from "node:os";
-import { BrainError } from "../skills/brain/scripts/brain-error.mjs";
+import { BrainError, contain } from "../skills/brain/scripts/brain-error.mjs";
 import { get, list, save, status } from "../skills/brain/scripts/brain-store.mjs";
 import { KINDS } from "../skills/brain/scripts/record.mjs";
 import { resolveScope } from "../skills/brain/scripts/repo-scope.mjs";
@@ -77,6 +77,16 @@ const TOOLS = [
   },
 ];
 
+// Runs one step of the store. The session lookup and the permission request stay outside, so an
+// error of OpenCode itself, such as a rejected permission, passes unchanged.
+async function contained(step) {
+  try {
+    return await step();
+  } catch (error) {
+    throw contain(error);
+  }
+}
+
 // `readEnv` returns one environment variable by name, and `home` is the operator's home directory.
 // A test passes its own, so that no tool reads the configuration of the person who runs the test.
 export function brainTools(ctx, { readEnv = (name) => process.env[name], home = homedir() } = {}) {
@@ -95,7 +105,7 @@ export function brainTools(ctx, { readEnv = (name) => process.env[name], home = 
     if (!store.remote) {
       // Local work only: Git and the operator's settings. A checkout that is not enabled ends the
       // call here, before a permission request.
-      const { repo } = resolveScope(store);
+      const { repo } = await contained(() => resolveScope(store));
       // The request shows every input field except the text, which can be 200 kB.
       const { text, ...shown } = input;
       await ctx.permission.assert({
@@ -108,7 +118,7 @@ export function brainTools(ctx, { readEnv = (name) => process.env[name], home = 
         source: { type: "tool", messageID: call.messageID, id: call.id },
       });
     }
-    return tool.run(store, input);
+    return contained(() => tool.run(store, input));
   }
 
   return TOOLS.map((tool) => ({
@@ -121,8 +131,8 @@ export function brainTools(ctx, { readEnv = (name) => process.env[name], home = 
       try {
         answer = await invoke(tool, input, call);
       } catch (error) {
-        // A refusal of the store is an answer for the model. Anything else, such as a rejected
-        // permission, ends the call as it is.
+        // A refusal of the store is an answer for the model. An error of OpenCode itself, such as
+        // a rejected permission, ends the call as it is.
         if (!(error instanceof BrainError)) throw error;
         answer = { status: error.code, message: error.message };
       }

@@ -21,3 +21,8 @@ export const denied = (message) => new BrainError("denied", message);
 export const unavailable = (message) => new BrainError("unavailable", message);
 export const invalid = (message) => new BrainError("invalid", message);
 export const conflict = (message) => new BrainError("conflict", message);
+
+// What a front end reports for any error. An unexpected error may quote the data it was
+// handling, so only its class is kept.
+export const contain = (error) =>
+  error instanceof BrainError ? error : unavailable(`Unexpected failure (${error?.name ?? "unknown"}).`);

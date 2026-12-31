@@ -3,7 +3,7 @@
 // brain-store.mjs, which the OpenCode tools call directly.
 import { homedir } from "node:os";
 import { parseArgs } from "node:util";
-import { BrainError, invalid } from "./brain-error.mjs";
+import { contain, invalid } from "./brain-error.mjs";
 import { get, list, save, status } from "./brain-store.mjs";
 import { MAX_TEXT_BYTES } from "./record.mjs";
 import { disableScope, enableScope } from "./repo-scope.mjs";
@@ -129,10 +129,8 @@ try {
     process.stderr.write(`pstack brain: ${error.message}\n\n${USAGE}\n`);
     process.exitCode = 2;
   } else {
-    // An unexpected error may quote data it was handling, so only its class is printed.
-    const failure = error instanceof BrainError
-      ? { status: error.code, message: error.message }
-      : { status: "unavailable", message: `Unexpected failure (${error?.name ?? "unknown"}).` };
+    const { code, message } = contain(error);
+    const failure = { status: code, message };
     process.stdout.write(`${JSON.stringify(failure, null, 2)}\n`);
     process.stderr.write(`pstack brain: ${failure.message}\n`);
     process.exitCode = 1;
