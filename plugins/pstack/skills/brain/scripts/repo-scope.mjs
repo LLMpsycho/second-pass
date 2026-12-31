@@ -122,10 +122,12 @@ function realTarget(path) {
   }
 }
 
+// One settings file per checkout, named by a digest of the checkout root. The directory is not
+// named `brain`, so nothing named `brain/` appears anywhere.
 function settingsPath({ readEnv, home }, { root, worktree }) {
   const configured = readEnv("XDG_CONFIG_HOME");
   const base = typeof configured === "string" && isAbsolute(configured) ? configured : join(home, ".config");
-  const path = join(base, "pstack", "brain.json");
+  const path = join(base, "pstack", "brain-checkouts", `${sha256(`${NAMESPACE}\n${root}`).slice(0, 32)}.json`);
   const target = realTarget(path);
   if (isInside(root, target) || isInside(worktree, target)) {
     throw denied("The Brain settings path is inside the checkout. Workspace content cannot enable Brain.");
@@ -133,45 +135,34 @@ function settingsPath({ readEnv, home }, { root, worktree }) {
   return path;
 }
 
-function readSettings(path) {
+// The setting of this checkout, or undefined when the operator has not enabled it. A file that
+// Brain cannot read in full, or that names another root, gives no permission.
+function readSetting(path, root) {
   try {
     const info = statSync(path, { throwIfNoEntry: false });
-    if (!info) return { checkouts: {}, text: undefined };
+    if (!info) return undefined;
     if (!info.isFile() || info.size > MAX_SETTINGS_BYTES) throw new Error("not a regular file under 1 MiB");
-    const text = readFileSync(path, "utf8");
-    const settings = JSON.parse(text);
-    if (!isObject(settings) || settings.schemaVersion !== 1 || !isObject(settings.checkouts)) throw new Error("unknown schema");
-    return { checkouts: settings.checkouts, text };
+    const setting = JSON.parse(readFileSync(path, "utf8"));
+    if (!isObject(setting) || setting.schemaVersion !== 1) throw new Error("unknown schema");
+    if (setting.root !== root) throw new Error("another checkout");
+    return setting;
   } catch {
-    throw denied(`The Brain settings file ${path} is unreadable or has an unknown schema version.`);
+    throw denied(`The Brain settings file ${path} is unreadable, has an unknown schema version, or names another checkout.`);
   }
 }
 
-// Each writer publishes a complete file by rename, so a reader never sees a partial file and a
-// killed writer leaves no lock behind. A rename cannot be made conditional, so two writers that
-// overlap can each replace the other's file. A writer therefore returns only after it has read
-// the published file and found its own change there, and it publishes again when the change is
-// missing. This is not mutual exclusion: a change is still lost when another writer read the
-// file before this writer's rename and renames after this writer's confirming read. Three
-// attempts bound the work, and a writer that uses them all reports `unavailable`.
-function updateSettings(path, change) {
+// No writer shares a file with another checkout. A writer publishes one complete file with one
+// rename, so a reader never sees a partial file. When two writers enable the same checkout, the
+// last complete file stays.
+function writeSetting(path, setting) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const render = (checkouts) => `${JSON.stringify({ schemaVersion: 1, checkouts: change(checkouts) }, null, 2)}\n`;
-  const holdsChange = (settings) => render(settings.checkouts) === settings.text;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const before = readSettings(path);
-    if (holdsChange(before)) return;
-    const temporary = `${path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
-    try {
-      writeFileSync(temporary, render(before.checkouts), { mode: 0o600, flag: "wx" });
-      if (readSettings(path).text !== before.text) continue;
-      renameSync(temporary, path);
-    } finally {
-      rmSync(temporary, { force: true });
-    }
-    if (holdsChange(readSettings(path))) return;
+  const temporary = `${path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    writeFileSync(temporary, `${JSON.stringify(setting, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+    renameSync(temporary, path);
+  } finally {
+    rmSync(temporary, { force: true });
   }
-  throw unavailable("The Brain settings file kept changing during the update. Run the command again.");
 }
 
 function scopeOf({ root, worktree }, repo) {
@@ -189,12 +180,12 @@ function scopeOf({ root, worktree }, repo) {
 export function resolveScope({ directory, readEnv, home }) {
   const checkout = locate(directory, readEnv);
   const { root, commonDir } = checkout;
-  const entry = readSettings(settingsPath({ readEnv, home }, checkout)).checkouts[root];
+  const entry = readSetting(settingsPath({ readEnv, home }, checkout), root);
   if (entry === undefined) {
     throw disabled("Brain is not enabled for this checkout. The operator enables it with the brain CLI command: enable");
   }
   const origin = readOrigin(commonDir, readEnv);
-  const bound = isObject(entry) && typeof entry.repo === "string" && (
+  const bound = typeof entry.repo === "string" && (
     entry.binding === "origin"
       ? origin.repo === entry.repo
       : entry.binding === "explicit" && EXPLICIT_KEY.test(entry.repo) && origin.repo === undefined && origin.digest === entry.origin
@@ -225,7 +216,7 @@ export function enableScope({ directory, readEnv, home, repo }) {
     }
     entry = { repo, binding: "explicit", origin: origin.digest };
   }
-  updateSettings(path, (checkouts) => ({ ...checkouts, [root]: entry }));
+  writeSetting(path, { schemaVersion: 1, root, ...entry });
   return scopeOf(checkout, entry.repo);
 }
 
@@ -233,9 +224,13 @@ export function disableScope({ directory, readEnv, home }) {
   const checkout = locate(directory, readEnv);
   const { root } = checkout;
   const path = settingsPath({ readEnv, home }, checkout);
-  if (!Object.hasOwn(readSettings(path).checkouts, root)) return { root, removed: false };
-  updateSettings(path, ({ [root]: removed, ...rest }) => rest);
-  return { root, removed: true };
+  try {
+    rmSync(path);
+    return { root, removed: true };
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return { root, removed: false };
+  }
 }
 
 export function readProvenance({ directory, readEnv }) {
