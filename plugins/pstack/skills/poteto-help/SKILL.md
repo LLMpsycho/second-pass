@@ -1,6 +1,6 @@
 ---
 name: poteto-help
-description: Help for pstack 2.3.0. Guides users through pstack setup, /poteto-mode, and picking the skill, playbook, or principle for a task. Type /poteto-help with a question.
+description: Help for pstack 2.4.0. Guides users through pstack setup, /poteto-mode, and picking the skill, playbook, or principle for a task. Type /poteto-help with a question.
 ---
 
 # Poteto help
@@ -40,7 +40,7 @@ When the model sheet is missing and it matters, ask whether the user wants to pi
 
 Before giving runtime-specific instructions or adapting a recipe, read the [Codex mapping](../poteto-mode/references/codex-tools.md) or [Pi mapping](../poteto-mode/references/pi-tools.md) when applicable. Their routing sections cover hook trust, extension loading, and skills-only installs. For other runtimes, use the [runtime support reference](https://github.com/LLMpsycho/second-pass/blob/main/docs/reference.md#runtime-support).
 
-This copy is pstack 2.3.0. Give that number when the user asks which version they have. To say whether it is current, compare it with the [latest release](https://github.com/LLMpsycho/second-pass/releases/latest).
+This copy is pstack 2.4.0. Give that number when the user asks which version they have. To say whether it is current, compare it with the [latest release](https://github.com/LLMpsycho/second-pass/releases/latest).
 
 If cost is the worry, say where the tokens go and how to spend fewer. pstack spends extra tokens on subagents and review panels. Rerun `/setup-pstack` and pick a lower effort or cheaper models. A role set to `auto` or `inherit-parent` runs on the chat's model, which costs less when the chat runs on a cheaper model. A shorter panel list runs fewer subagents, one for each entry. Save `/poteto-mode` for work that needs rigor.
 
