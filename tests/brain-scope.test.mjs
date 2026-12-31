@@ -203,6 +203,23 @@ test("the Git child receives none of the caller's secrets", async () => {
   }
 }, 30_000);
 
+test("eight enable commands started together in eight checkouts leave eight entries", async () => {
+  const { workspace } = await setup();
+  const checkouts = Array.from({ length: 8 }, (_, index) => workspace.checkout({ origin: `https://github.com/acme/project-${index}.git` }));
+  const settingsFile = join(workspace.env.XDG_CONFIG_HOME, "pstack", "brain.json");
+  const roots = checkouts.map(({ root }) => root).sort();
+  // One burst can pass by luck, so the writers race several times against one settings file.
+  for (let round = 0; round < 6; round++) {
+    const enabled = await Promise.all(checkouts.map(({ brain }) => brain(["enable"])));
+    for (const result of enabled) expect(outcome(result), result.stdout + result.stderr).toEqual([0, "ok"]);
+    expect(Object.keys(JSON.parse(readFileSync(settingsFile, "utf8")).checkouts).sort()).toEqual(roots);
+
+    const disabled = await Promise.all(checkouts.map(({ brain }) => brain(["disable"])));
+    for (const result of disabled) expect(outcome(result), result.stdout + result.stderr).toEqual([0, "ok"]);
+    expect(JSON.parse(readFileSync(settingsFile, "utf8")).checkouts).toEqual({});
+  }
+}, 60_000);
+
 test("a settings path inside the checkout is denied", async () => {
   const { fixture, workspace } = await setup();
   const { root, brain } = workspace.checkout({ origin: ORIGIN });
