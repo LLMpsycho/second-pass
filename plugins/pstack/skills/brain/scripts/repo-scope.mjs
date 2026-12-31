@@ -43,6 +43,9 @@ function git(cwd, readEnv, args) {
 // A linked worktree shares the common directory of its main checkout, so it resolves to the same
 // root and inherits that checkout's binding. `worktree` is the directory the session edits, which
 // differs from `root` only in a linked worktree.
+//
+// The directory itself is not trusted: a `.git` entry in it can name the common directory of any
+// repository. The common directory is trusted, so it decides which working trees belong to it.
 function locate(directory, readEnv) {
   let real;
   try {
@@ -58,7 +61,29 @@ function locate(directory, readEnv) {
     throw unavailable("Brain supports a normal checkout and its linked worktrees, not a bare repository or a submodule.");
   }
   const top = git(real, readEnv, ["rev-parse", "--show-toplevel"]);
-  return { commonDir, root: dirname(commonDir), worktree: top === undefined ? real : realpathSync(top) };
+  if (top === undefined) throw unavailable("Brain needs a working tree, and this directory is not inside one.");
+  const worktree = realpathSync(top);
+  const root = dirname(commonDir);
+  const listed = git(root, readEnv, ["--git-dir", commonDir, "worktree", "list", "--porcelain", "-z"]);
+  if (listed === undefined) {
+    throw unavailable("Git could not list the worktrees of this repository. Brain needs Git 2.36 or later.");
+  }
+  if (!registeredWorktrees(listed).includes(worktree)) {
+    throw denied("This directory is not the main checkout or a registered linked worktree of its repository.");
+  }
+  return { commonDir, root, worktree };
+}
+
+// The real paths in the output of `git worktree list --porcelain -z`. An entry whose directory
+// is gone has no real path and matches nothing.
+function registeredWorktrees(listed) {
+  return listed.split("\0").filter((field) => field.startsWith("worktree ")).flatMap((field) => {
+    try {
+      return [realpathSync(field.slice("worktree ".length))];
+    } catch {
+      return [];
+    }
+  });
 }
 
 function githubKey(raw) {
