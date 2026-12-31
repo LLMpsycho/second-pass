@@ -1,5 +1,5 @@
 import { describe, test, expect, onTestFinished } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { brainTools } from "../plugins/pstack/opencode/brain-tools.js";
 import plugin from "../plugins/pstack/opencode/index.js";
@@ -9,7 +9,7 @@ import { openCodeModelNamesSection, validateOpenCodePackage } from "../tools/har
 import { roleSkills } from "../tools/harnesses/shared.mjs";
 import { loadModels } from "../tools/models.mjs";
 import { RUNTIMES } from "../tools/runtimes.mjs";
-import { enabledCheckout } from "./brain-harness.mjs";
+import { ORIGIN, enabledCheckout } from "./brain-harness.mjs";
 import { sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 import { scratch } from "./scratch.mjs";
 
@@ -62,18 +62,20 @@ const EVERY_BRAIN_TOOL = [
 // The brain tools on a fake OpenCode context, with a fixture Hindsight server and an operator
 // home that holds one enabled checkout of Acme/Widgets. `sessions` maps a session ID to what
 // OpenCode returns for it. `asked` holds each permission request, and how many HTTP requests the
-// server had received when the request was made.
-async function brainSetup({ location, refusal } = {}) {
+// server had received when the request was made. `hooks.whileAsking` runs while a permission
+// request waits for its answer, and what it throws is the answer.
+async function brainSetup({ location } = {}) {
   const { fixture, workspace, root } = await enabledCheckout({ makeDir: scratch, onFinish: onTestFinished });
   const sessions = new Map([["widgets", { location: { directory: root } }]]);
   const asked = [];
+  const hooks = { whileAsking: undefined };
   const tools = brainTools({
     location,
     session: { get: async ({ sessionID }) => sessions.get(sessionID) },
     permission: {
       assert: async (request) => {
         asked.push({ ...request, requestsBefore: fixture.requests.length });
-        if (refusal) throw refusal;
+        await hooks.whileAsking?.();
       },
     },
   }, { readEnv: workspace.readEnv, home: workspace.home });
@@ -84,13 +86,28 @@ async function brainSetup({ location, refusal } = {}) {
     expect(result.metadata).toEqual({ status: answer.status });
     return answer;
   };
-  // Another checkout under the same operator home, with its own session.
+  // Another checkout under the same operator home, with its own session. Returns its root.
   const addCheckout = async (sessionID, origin, { enable = true } = {}) => {
     const checkout = workspace.checkout({ origin });
     if (enable) expect((await checkout.brain(["enable"])).status).toBe(0);
     sessions.set(sessionID, { location: { directory: checkout.root } });
+    return checkout.root;
   };
-  return { fixture, workspace, root, sessions, asked, call, addCheckout };
+  return { fixture, workspace, root, sessions, asked, hooks, call, addCheckout };
+}
+
+// Calls every brain tool once in a session. Before each call `restore` puts the checkout into
+// the state that the permission request names, which is `repo`. `change` alters that state while
+// the request waits. Every call must answer `status`, and the server must receive nothing.
+async function changeWhileAsking({ fixture, asked, hooks, call }, sessionID, { restore, change, repo, status }) {
+  hooks.whileAsking = change;
+  for (const [name, input] of EVERY_BRAIN_TOOL) {
+    await restore();
+    const before = asked.length;
+    expect(await call(name, input, sessionID)).toMatchObject({ status });
+    expect(asked.slice(before).map((request) => request.resources)).toEqual([[repo]]);
+  }
+  expect(fixture.requests).toEqual([]);
 }
 
 test("registers the four brain tools as direct tools with a read and a write permission", async () => {
@@ -165,9 +182,41 @@ test("asks for the read or the write permission on the repository before the fir
 
 test("a refused permission ends the call with that refusal, and nothing reaches the server", async () => {
   const refusal = new Error("The user rejected this permission request.");
-  const { fixture, call } = await brainSetup({ refusal });
+  const { fixture, hooks, call } = await brainSetup();
+  hooks.whileAsking = () => { throw refusal; };
   for (const [name, input] of EVERY_BRAIN_TOOL) await expect(call(name, input)).rejects.toBe(refusal);
   expect(fixture.requests).toEqual([]);
+}, 30_000);
+
+test("refuses a checkout that is bound to another repository while the permission request waits", async () => {
+  const setup = await brainSetup();
+  const local = setup.workspace.checkout();
+  setup.sessions.set("local", { location: { directory: local.root } });
+  const bind = (repo) => async () => expect((await local.brain(["enable", "--repo", repo])).status).toBe(0);
+  await changeWhileAsking(setup, "local", { restore: bind("local/one"), change: bind("local/two"), repo: "local/one", status: "denied" });
+}, 30_000);
+
+test("refuses a session directory that leads to another checkout after the permission request", async () => {
+  const setup = await brainSetup();
+  const link = join(scratch("pstack-opencode-link-"), "session");
+  const pointAt = (target) => async () => {
+    rmSync(link, { force: true });
+    symlinkSync(target, link);
+  };
+  setup.sessions.set("linked", { location: { directory: link } });
+  const approved = { restore: pointAt(setup.root), repo: "github.com/acme/widgets", status: "denied" };
+  const gadgets = await setup.addCheckout("gadgets", "https://github.com/Acme/Gadgets");
+  await changeWhileAsking(setup, "linked", { ...approved, change: pointAt(gadgets) });
+  // Another clone of the approved repository is not the approved checkout either.
+  const clone = await setup.addCheckout("clone", ORIGIN);
+  await changeWhileAsking(setup, "linked", { ...approved, change: pointAt(clone) });
+}, 30_000);
+
+test("answers disabled when the operator disables the checkout while the permission request waits", async () => {
+  const setup = await brainSetup();
+  const brain = setup.workspace.brainIn(setup.root);
+  const run = (command) => async () => expect((await brain([command])).status).toBe(0);
+  await changeWhileAsking(setup, "widgets", { restore: run("enable"), change: run("disable"), repo: "github.com/acme/widgets", status: "disabled" });
 }, 30_000);
 
 test("a save stores the exact text, and another session of the same project reads it back", async () => {

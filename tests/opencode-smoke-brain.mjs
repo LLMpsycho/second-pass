@@ -2,6 +2,10 @@
 // packaged brain CLI, and a Hindsight server on loopback. The server is the in-process fixture.
 // When PSTACK_BRAIN_TEST_URL names a loopback URL, the stage uses that disposable Hindsight
 // server instead, and skips the checks that need the fixture's request log or fault switches.
+//
+// The stub model makes the tool calls that the stage scripts. So the stage proves what the tools,
+// the permission rules and the store do with a call. It cannot prove that a real model asks for
+// approval before it saves, and it makes no such claim.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -33,6 +37,8 @@ async function closedUrl() {
 }
 
 // Starts the server and writes the operator's Hindsight configuration into the smoke's home.
+// `stage` runs the brain stage and returns { proved, skipped }: one sentence for each thing it
+// proved, and one for each check it could not run on this server.
 export async function openBrain(home) {
   const server = await openServer();
   const bankId = `pstack-smoke-${randomUUID()}`;
@@ -54,6 +60,9 @@ async function stage({ packageDir, root, work, env, evidence, runCommand, modelT
   const save = (input) => ({ name: "pstack_brain_save", input });
   const get = (id) => ({ name: "pstack_brain_get", input: { id } });
   const list = { name: "pstack_brain_list", input: {} };
+  const status = { name: "pstack_brain_status", input: {} };
+  const proved = [];
+  const skipped = [];
 
   // The operator's CLI in a fresh process.
   const brain = async (label, cwd, args) => {
@@ -74,8 +83,9 @@ async function stage({ packageDir, root, work, env, evidence, runCommand, modelT
     return enabled.json.repo;
   };
   // One OpenCode run whose model makes `calls`. Returns the parsed answer of each brain tool.
-  const answers = async (label, cwd, calls) => {
-    const { results } = await modelTurn(label, cwd, calls);
+  const answers = async (label, cwd, calls, reply) => {
+    const { results, routed } = await modelTurn(label, cwd, calls, reply);
+    assert.ok(routed, `${label}: the turn ran without the routing mandate`);
     assert.equal(results.length, calls.length, `${label}: expected ${calls.length} tool results, got: ${JSON.stringify(results)}`);
     return results.map((result) => JSON.parse(result));
   };
@@ -85,15 +95,31 @@ async function stage({ packageDir, root, work, env, evidence, runCommand, modelT
     return status.json.records;
   };
 
-  // Ordinary startup and unrelated turns made no Brain call, before and after the operator enabled
-  // the checkout. A draft the user did not approve is such a turn: the model saves nothing.
+  // Idle turn. The model answers without a tool call. Neither OpenCode nor the plugin makes a
+  // Brain request by itself, before or after the operator enables the checkout.
   if (fixture) assert.deepEqual(fixture.requests, [], "an earlier stage contacted the Hindsight server");
   const repo = await enableCheckout("brain-first", work, "git@github.com:pstack-smoke/First.git");
-  await modelTurn("brain-draft", work, []);
+  await answers("brain-idle", work, []);
   if (fixture) assert.deepEqual(fixture.requests, [], "a turn without a brain tool call contacted the Hindsight server");
-  assert.equal(await records("brain-draft-status", work), 0, "a draft that was not approved became a record");
+  assert.equal(await records("brain-idle-status", work), 0, "an idle turn left a record");
+  proved.push(fixture ? "an idle turn sent no request to the Hindsight server" : "an idle turn left no record");
 
-  // An approved save, and the exact text from a fresh CLI process.
+  // Proposal-only turn. The model does what a proposing workflow does: it reads the status and
+  // the list, answers with a proposal as plain text, and calls no save. The reads reach the
+  // server, no retain request is sent, and the project still has no record.
+  const received = fixture?.requests.length;
+  const proposal = "PROPOSAL: save the decision Release gate under the topic release-gate. Approve it to save.";
+  const [seen, empty] = await answers("brain-proposal", work, [status, list], proposal);
+  assert.deepEqual([seen.status, seen.repo, seen.records], ["ok", repo, 0], JSON.stringify(seen));
+  assert.deepEqual([empty.status, empty.topics], ["ok", []], JSON.stringify(empty));
+  if (fixture) {
+    assert.ok(fixture.requests.length > received, "the status and list calls did not reach the Hindsight server");
+    assert.equal(fixture.count("POST", RETAIN), 0, "a proposal-only turn sent a retain request");
+  }
+  assert.equal(await records("brain-proposal-status", work), 0, "a proposal that nobody approved became a record");
+  proved.push(`a proposal-only turn (status, list, then the proposal as text) read from the server${fixture ? ", sent no retain request" : ""} and left no record`);
+
+  // A save call stores the exact text, and a fresh CLI process prints it.
   const [saved] = await answers("brain-save", work, [save(note)]);
   assert.equal(saved.status, "stored", JSON.stringify(saved));
   const printed = await brain("brain-save-read", work, ["get", saved.id, "--text"]);
@@ -104,6 +130,7 @@ async function stage({ packageDir, root, work, env, evidence, runCommand, modelT
   const [read] = await answers("brain-read", work, [get(saved.id)]);
   assert.equal(read.status, "ok", JSON.stringify(read));
   assert.equal(read.record.text, text, "a fresh session did not read the exact saved text");
+  proved.push("a save call stored the exact text, and a fresh CLI process and a fresh session read it back");
 
   // A second project on the same bank cannot list or read it.
   await enableCheckout("brain-second", second, "https://github.com/pstack-smoke/second.git");
@@ -111,6 +138,7 @@ async function stage({ packageDir, root, work, env, evidence, runCommand, modelT
   assert.deepEqual([foreignList.status, foreignList.topics], ["ok", []], JSON.stringify(foreignList));
   assert.equal(foreignGet.status, "invalid", JSON.stringify(foreignGet));
   assert.ok(!JSON.stringify([foreignList, foreignGet]).includes(marker), "the second project read the first project's note");
+  proved.push("a second project on the same bank listed no topic and could not read the record");
 
   // A correction replaces the head.
   const corrected = { ...note, text: `${text}Corrected.\n`, supersedes: [saved.id] };
@@ -121,6 +149,7 @@ async function stage({ packageDir, root, work, env, evidence, runCommand, modelT
     listed.topics.map((topic) => [topic.kind, topic.topic, topic.revisions, topic.heads.map((head) => head.id)]),
     [["decision", "release-gate", 2, [correction.id]]],
   );
+  proved.push("a correction replaced the head of its topic");
 
   // A save whose acknowledgement was lost is pending, and the same save after a restart finds it.
   if (fixture) {
@@ -133,6 +162,9 @@ async function stage({ packageDir, root, work, env, evidence, runCommand, modelT
     const [again] = await answers("brain-retry-again", work, [save(retry)]);
     assert.deepEqual([again.status, again.id], ["stored", lost.id], JSON.stringify(again));
     assert.equal(fixture.operations(bankId).length, before + 1, "the retried save was accepted more than once");
+    proved.push("a save whose acknowledgement was lost answered pending, and the same save in a new run found it stored once");
+  } else {
+    skipped.push("the retry after a lost acknowledgement, which needs the fault switch of the fixture");
   }
 
   // A project rule that denies the write permission stops a save before the server. A rule for
@@ -151,11 +183,15 @@ async function stage({ packageDir, root, work, env, evidence, runCommand, modelT
   rmSync(join(work, "opencode.json"));
   assert.equal(fixture?.count("POST", RETAIN), retained, "a denied save reached the Hindsight server");
   assert.equal(await records("brain-deny-after", work), stored, "a denied save became a record");
+  proved.push(`a write denial, for every resource and for this repository alone,${fixture ? " sent no retain request and" : ""} left no new record`);
 
   // A server that cannot be reached is an answer for the model, and the turn still ends.
   configure(await closedUrl());
   const [unreachable] = await answers("brain-unavailable", work, [list]);
   assert.equal(unreachable.status, "unavailable", JSON.stringify(unreachable));
+  proved.push("a server that cannot be reached was an answer for the model, and the turn ended");
 
   for (const directory of [work, second]) assert.ok(!existsSync(join(directory, "brain")), `a brain/ directory exists in ${directory}`);
+  proved.push("no brain/ directory exists in either checkout");
+  return { proved, skipped };
 }

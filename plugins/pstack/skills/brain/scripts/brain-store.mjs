@@ -18,6 +18,13 @@ const POLL_BUDGET_MS = 20_000;
 function open(context) {
   if (context.remote) throw denied("Brain does not run in a remote workspace, because its checkout cannot be verified.");
   const scope = resolveScope(context);
+  // A front end that asked for a permission passes `approved`, the repository and the checkout
+  // root that the request named. The wait for the answer can be long. A checkout that leads to
+  // another repository by now gets no connection: the permission was not given for it.
+  const { approved } = context;
+  if (approved && (approved.repo !== scope.repo || approved.root !== scope.root)) {
+    throw denied("The repository of this checkout changed after the permission was given. Nothing was read or written.");
+  }
   const connection = resolveConnection({ readEnv: context.readEnv, home: context.home, checkoutRoot: scope.root, worktree: scope.worktree });
   return { scope, connection, client: createClient(connection, { fetch: context.fetch, signal: context.signal }) };
 }
