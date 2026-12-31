@@ -193,6 +193,10 @@ const models = loadModels();
 describe("OpenCode package", () => {
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   const pathExists = (path) => existsSync(join(root, path));
+  test("declares the OpenCode server entry as an ES module", () => {
+    const pluginManifest = JSON.parse(readFileSync(join(root, "plugins/pstack/package.json"), "utf8"));
+    expect(pluginManifest.type).toBe("module");
+  });
   test("validates the native server entry and rejects a missing entry or file", () => {
     expect(() => validateOpenCodePackage(manifest, { pathExists })).not.toThrow();
     expect(() => validateOpenCodePackage({ ...manifest, exports: {} }, { pathExists })).toThrow("./server");

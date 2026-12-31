@@ -21,7 +21,8 @@ const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const packageDir = resolve(process.env.PSTACK_PACKAGE_DIR || repoRoot);
 const pluginDir = join(packageDir, "plugins", "pstack", "opencode");
 const sourcePlugin = join(repoRoot, "plugins", "pstack");
-const rawBin = process.env.OPENCODE || "opencode";
+// OpenCode sets OPENCODE=1 in its shell to mark the host, not to name a binary.
+const rawBin = process.env.OPENCODE === "1" ? "opencode" : process.env.OPENCODE || "opencode";
 const bin = /[\\/]/.test(rawBin) ? resolve(rawBin) : rawBin;
 const keep = process.env.KEEP === "1";
 
