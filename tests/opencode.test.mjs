@@ -1,7 +1,7 @@
-import { describe, test, expect } from "bun:test";
+import { describe, test, expect, onTestFinished } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
+import { brainTools } from "../plugins/pstack/opencode/brain-tools.js";
 import plugin from "../plugins/pstack/opencode/index.js";
 import { fileURLToPath } from "node:url";
 import { noteSkills } from "../tools/generate.mjs";
@@ -9,6 +9,7 @@ import { openCodeModelNamesSection, validateOpenCodePackage } from "../tools/har
 import { roleSkills } from "../tools/harnesses/shared.mjs";
 import { loadModels } from "../tools/models.mjs";
 import { RUNTIMES } from "../tools/runtimes.mjs";
+import { enabledCheckout } from "./brain-harness.mjs";
 import { sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 import { scratch } from "./scratch.mjs";
 
@@ -26,42 +27,176 @@ function agentEditor(agents) {
   };
 }
 
-async function setup(skills = new Map(), agents = new Map(), directory) {
+// `overrides` replaces a domain of the context, such as a missing or a failing tool registry.
+async function setup(skills = new Map(), agents = new Map(), overrides = {}) {
   let context;
-  let afterEdit;
+  const tools = new Map();
+  const toolHooks = [];
   await plugin.setup({
     skill: {
       transform: async (apply) => apply({ get: (id) => skills.get(id), add: (skill) => skills.set(skill.id, skill) }),
       list: async () => ({ data: [...skills.values()] }),
     },
     agent: { transform: async (apply) => apply(agentEditor(agents)) },
-    tool: { hook: async (_name, callback) => { afterEdit = callback; } },
+    tool: {
+      transform: async (apply) => apply({ add: (tool) => tools.set(tool.name, tool) }),
+      hook: async (name) => { toolHooks.push(name); },
+    },
     session: {
       hook: async (_name, callback) => { context = callback; },
-      get: async ({ sessionID }) => sessionID === "child" ? { parentID: "root" } : { location: { directory } },
+      get: async ({ sessionID }) => sessionID === "child" ? { parentID: "root" } : {},
     },
+    ...overrides,
   });
-  return { skills, agents, context, afterEdit };
+  return { skills, agents, context, tools, toolHooks };
 }
 
-test("updates the opted-in vault after an OpenCode note edit in the session's worktree", async () => {
-  const directory = scratch("pstack-opencode-brain-");
-  expect(spawnSync("git", ["init", "-q", directory]).status).toBe(0);
-  const vault = fileURLToPath(new URL("../plugins/pstack/skills/brain/scripts/vault.mjs", import.meta.url));
-  expect(spawnSync("node", [vault, "init"], { cwd: directory }).status).toBe(0);
-  const note = join(directory, "brain", "scope.md");
-  const index = join(directory, "brain", "index.md");
-  writeFileSync(note, "# Scope\n");
+const NOTE = { kind: "note", topic: "release-gate", title: "Release gate", text: "Run the smoke test before a release.\n" };
+const EVERY_BRAIN_TOOL = [
+  ["pstack_brain_status", {}],
+  ["pstack_brain_list", {}],
+  ["pstack_brain_get", { id: "pstack.brain.v1.unknown" }],
+  ["pstack_brain_save", NOTE],
+];
 
-  const { afterEdit } = await setup(new Map(), new Map(), directory);
-  const event = { sessionID: "root", tool: "write", input: { path: note } };
-  await afterEdit({ ...event, status: "error" });
-  expect(readFileSync(index, "utf8")).not.toContain("(scope.md)");
-  await afterEdit({ ...event, status: "completed", result: { metadata: { files: [{ file: "gpu:/brain/scope.md" }] } } });
-  expect(readFileSync(index, "utf8")).not.toContain("(scope.md)");
-  await afterEdit({ ...event, status: "completed", result: { metadata: { files: [{ file: "brain/scope.md" }] } } });
-  expect(readFileSync(index, "utf8")).toContain("(scope.md)");
+// The brain tools on a fake OpenCode context, with a fixture Hindsight server and an operator
+// home that holds one enabled checkout of Acme/Widgets. `sessions` maps a session ID to what
+// OpenCode returns for it. `asked` holds each permission request, and how many HTTP requests the
+// server had received when the request was made.
+async function brainSetup({ location, refusal } = {}) {
+  const { fixture, workspace, root } = await enabledCheckout({ makeDir: scratch, onFinish: onTestFinished });
+  const sessions = new Map([["widgets", { location: { directory: root } }]]);
+  const asked = [];
+  const tools = brainTools({
+    location,
+    session: { get: async ({ sessionID }) => sessions.get(sessionID) },
+    permission: {
+      assert: async (request) => {
+        asked.push({ ...request, requestsBefore: fixture.requests.length });
+        if (refusal) throw refusal;
+      },
+    },
+  }, { readEnv: workspace.readEnv, home: workspace.home });
+  const call = async (name, input, sessionID = "widgets", signal = new AbortController().signal) => {
+    const tool = tools.find((entry) => entry.name === name);
+    const result = await tool.execute(input, { sessionID, agent: "build", messageID: "msg_1", id: "call_1", signal });
+    const answer = JSON.parse(result.content);
+    expect(result.metadata).toEqual({ status: answer.status });
+    return answer;
+  };
+  // Another checkout under the same operator home, with its own session.
+  const addCheckout = async (sessionID, origin, { enable = true } = {}) => {
+    const checkout = workspace.checkout({ origin });
+    if (enable) expect((await checkout.brain(["enable"])).status).toBe(0);
+    sessions.set(sessionID, { location: { directory: checkout.root } });
+  };
+  return { fixture, workspace, root, sessions, asked, call, addCheckout };
+}
+
+test("registers the four brain tools as direct tools with a read and a write permission", async () => {
+  const { tools } = await setup();
+  expect([...tools.values()].map((tool) => [tool.name, tool.options, tool.input.required ?? []])).toEqual([
+    ["pstack_brain_status", { codemode: false, permission: "pstack_brain_read" }, []],
+    ["pstack_brain_list", { codemode: false, permission: "pstack_brain_read" }, []],
+    ["pstack_brain_get", { codemode: false, permission: "pstack_brain_read" }, ["id"]],
+    ["pstack_brain_save", { codemode: false, permission: "pstack_brain_write" }, ["kind", "topic", "title", "text"]],
+  ]);
+  for (const tool of tools.values()) expect(tool.input).toMatchObject({ type: "object", additionalProperties: false });
 });
+
+test("registers no tool hook, so no edit refreshes a vault", async () => {
+  expect((await setup()).toolHooks).toEqual([]);
+});
+
+test.each([
+  ["has no tool registry", undefined],
+  ["rejects the brain tools", { transform: async () => { throw new Error("registry closed"); } }],
+])("keeps skills, routing and agents when OpenCode %s", async (_, tool) => {
+  const { skills, agents, context } = await setup(new Map(), new Map(), { tool });
+  expect(skills.has("pstack-poteto-mode")).toBe(true);
+  expect(typeof context).toBe("function");
+  expect(agents.get("pstack:poteto-agent").mode).toBe("subagent");
+});
+
+test("resolves the checkout at each call, so two sessions get two projects from one tool", async () => {
+  const { call, addCheckout } = await brainSetup();
+  await addCheckout("gadgets", "https://github.com/Acme/Gadgets");
+  expect(await call("pstack_brain_status", {})).toMatchObject({ status: "ok", repo: "github.com/acme/widgets", project: "widgets" });
+  expect(await call("pstack_brain_status", {}, "gadgets")).toMatchObject({ status: "ok", repo: "github.com/acme/gadgets", project: "gadgets" });
+}, 30_000);
+
+test("refuses a remote workspace without a permission request or an HTTP request", async () => {
+  const { fixture, root, sessions, asked, call } = await brainSetup();
+  sessions.set("remote", { location: { directory: root, workspaceID: "wrk_1" } });
+  for (const [name, input] of EVERY_BRAIN_TOOL) expect(await call(name, input, "remote")).toMatchObject({ status: "denied" });
+  expect(asked).toEqual([]);
+  expect(fixture.requests).toEqual([]);
+
+  // The plugin itself can run for a remote workspace, whatever the session reports.
+  const hosted = await brainSetup({ location: { directory: root, workspaceID: "wrk_1" } });
+  expect(await hosted.call("pstack_brain_status", {})).toMatchObject({ status: "denied" });
+  expect(hosted.asked).toEqual([]);
+  expect(hosted.fixture.requests).toEqual([]);
+}, 30_000);
+
+test("reports a checkout that is not enabled as disabled, without a permission request or an HTTP request", async () => {
+  const { fixture, asked, call, addCheckout } = await brainSetup();
+  await addCheckout("plain", "https://github.com/Acme/Plain", { enable: false });
+  for (const [name, input] of EVERY_BRAIN_TOOL) expect(await call(name, input, "plain")).toMatchObject({ status: "disabled" });
+  expect(asked).toEqual([]);
+  expect(fixture.requests).toEqual([]);
+}, 30_000);
+
+test("asks for the read or the write permission on the repository before the first HTTP request of a call", async () => {
+  const { fixture, asked, call } = await brainSetup();
+  const repo = "github.com/acme/widgets";
+  const saved = await call("pstack_brain_save", NOTE);
+  expect(asked).toMatchObject([{ action: "pstack_brain_write", resources: [repo], save: [repo], requestsBefore: 0 }]);
+  for (const [name, input] of [["pstack_brain_status", {}], ["pstack_brain_list", { query: "smoke" }], ["pstack_brain_get", { id: saved.id }]]) {
+    const before = fixture.requests.length;
+    expect(await call(name, input)).toMatchObject({ status: "ok" });
+    expect(asked.at(-1)).toMatchObject({
+      sessionID: "widgets", agent: "build", action: "pstack_brain_read", resources: [repo], save: [repo], requestsBefore: before,
+    });
+    expect(fixture.requests.length).toBeGreaterThan(before);
+  }
+  expect(asked).toHaveLength(4);
+}, 30_000);
+
+test("a refused permission ends the call with that refusal, and nothing reaches the server", async () => {
+  const refusal = new Error("The user rejected this permission request.");
+  const { fixture, call } = await brainSetup({ refusal });
+  for (const [name, input] of EVERY_BRAIN_TOOL) await expect(call(name, input)).rejects.toBe(refusal);
+  expect(fixture.requests).toEqual([]);
+}, 30_000);
+
+test("a save stores the exact text, and another session of the same project reads it back", async () => {
+  const { fixture, workspace, root, sessions, call, addCheckout } = await brainSetup();
+  sessions.set("later", { location: { directory: root } });
+  await addCheckout("gadgets", "https://github.com/Acme/Gadgets");
+  const text = "\r\n  Décision: run the smoke test ✓\r\n\tsecond line 🧠  \r\n\n";
+  const saved = await call("pstack_brain_save", { ...NOTE, kind: "decision", text, sources: ["tests/opencode-smoke.mjs"] });
+  expect(saved).toMatchObject({ status: "stored", attempt: 1 });
+  expect(fixture.document(workspace.bankId, saved.id).original_text).toBe(text);
+
+  expect((await call("pstack_brain_get", { id: saved.id }, "later")).record).toMatchObject({
+    id: saved.id, kind: "decision", topic: "release-gate", title: "Release gate", text, sources: ["tests/opencode-smoke.mjs"],
+  });
+  expect(await call("pstack_brain_list", {}, "later")).toMatchObject({ topics: [{ topic: "release-gate", heads: [{ id: saved.id }] }] });
+  expect(await call("pstack_brain_get", { id: saved.id }, "gadgets")).toMatchObject({ status: "invalid" });
+  expect(await call("pstack_brain_list", {}, "gadgets")).toMatchObject({ status: "ok", topics: [] });
+  expect(existsSync(join(root, "brain"))).toBe(false);
+}, 30_000);
+
+test("a cancelled call and a server that cannot be reached are results, not exceptions", async () => {
+  const { fixture, call } = await brainSetup();
+  const stopped = new AbortController();
+  stopped.abort();
+  expect(await call("pstack_brain_list", {}, "widgets", stopped.signal)).toMatchObject({ status: "unavailable" });
+  expect(fixture.requests).toEqual([]);
+  await fixture.close();
+  expect(await call("pstack_brain_save", NOTE)).toMatchObject({ status: "unavailable" });
+}, 30_000);
 
 test("registers each bundled agent as a subagent under its Claude Code name", async () => {
   const { agents } = await setup();

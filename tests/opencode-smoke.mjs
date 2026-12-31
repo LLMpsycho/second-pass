@@ -7,6 +7,8 @@
 //   OPENCODE=/path/to/opencode node tests/opencode-smoke.mjs
 //   PSTACK_PACKAGE_DIR=/path/to/unpacked/package node tests/opencode-smoke.mjs
 //   KEEP=1 node tests/opencode-smoke.mjs  # keep the temp dir; a failed run always keeps it
+//   PSTACK_BRAIN_TEST_URL=http://127.0.0.1:18941 node tests/opencode-smoke.mjs
+//     # the brain stage writes a new bank to that disposable Hindsight server, not to the fixture
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -14,6 +16,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { openBrain } from "./opencode-smoke-brain.mjs";
 
 const PROMPT = "Say DONE.";
 const RESEARCH_SKILL = "pstack-empirical-research";
@@ -41,7 +44,7 @@ const expectedAgentIds = readdirSync(join(sourcePlugin, "agents"))
   })
   .sort();
 
-function sseReply(toolCall) {
+function sseReply(toolCall, callId) {
   const chunk = (delta, finish = null) => ({
     id: "probe",
     object: "chat.completion.chunk",
@@ -55,7 +58,7 @@ function sseReply(toolCall) {
       chunk({
         tool_calls: [{
           index: 0,
-          id: "probe-skill",
+          id: callId,
           type: "function",
           function: { name: toolCall.name, arguments: JSON.stringify(toolCall.input) },
         }],
@@ -143,9 +146,9 @@ const env = {
   TERM: "dumb",
 };
 
-function runCommand(label, argv, timeoutMs = 60_000) {
+function runCommand(label, argv, { timeoutMs = 60_000, cwd = work } = {}) {
   return new Promise((resolveCmd, rejectCmd) => {
-    const child = spawn(argv[0], argv.slice(1), { cwd: work, env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(argv[0], argv.slice(1), { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => (stdout += chunk));
@@ -173,6 +176,9 @@ function runCommand(label, argv, timeoutMs = 60_000) {
 }
 
 let activeLabel = "requests";
+// The tool calls the stub model makes in the current run, in order. It makes the next one each
+// time a request offers tools, and answers DONE when none is left.
+let plannedCalls = [];
 const requests = [];
 const server = createServer((req, res) => {
   let data = "";
@@ -191,21 +197,35 @@ const server = createServer((req, res) => {
       requests.push({ raw: data });
     }
     writeFileSync(join(evidence, `${activeLabel}-requests.json`), `${JSON.stringify(requests, null, 2)}\n`);
-    let toolCall;
-    if (body && !body.messages?.some((message) => message.role === "tool")) {
-      if (activeLabel === "hook-off" && findTool(body, "skill")) {
-        toolCall = { name: "skill", input: { id: RESEARCH_SKILL } };
-      }
-      if (activeLabel === "brain-write" && findTool(body, "write")) {
-        toolCall = { name: "write", input: { path: join(work, "brain", "decision.md"), content: "# Test decision\n" } };
-      }
-    }
+    const made = (body?.messages ?? []).filter((message) => message.role === "tool").length;
+    const toolCall = (body?.tools?.length ?? 0) > 0 ? plannedCalls[made] : undefined;
     res.writeHead(200, { "Content-Type": "text/event-stream" });
-    res.end(sseReply(toolCall));
+    res.end(sseReply(toolCall, `probe-call-${made}`));
   });
 });
 
+const runArgs = [bin, "run", "--standalone", "--auto", "--model", "probe/probe", PROMPT];
+
+// One `opencode run` in `cwd` whose stub model makes `calls` in order and then says DONE. Returns
+// the names of the tools the model was offered and the text of each tool result it received.
+async function modelTurn(label, cwd, calls) {
+  requests.length = 0;
+  activeLabel = label;
+  plannedCalls = calls;
+  const run = await runCommand(label, runArgs, { cwd });
+  plannedCalls = [];
+  assert.equal(run.code, 0, `${label} run failed (exit ${run.code}):\n${run.stdout}\n${run.stderr}`);
+  assert.ok(run.stdout.includes("DONE"), `${label} run did not print stub reply DONE:\n${run.stdout}`);
+  const last = requests.findLast((body) => (body.tools?.length ?? 0) > 0);
+  assert.ok(last, `${label}: no tool-bearing completion request among ${requests.length} requests`);
+  return {
+    offered: last.tools.map((tool) => (tool.function ?? tool).name),
+    results: last.messages.filter((message) => message.role === "tool").map((message) => messageText(message.content)),
+  };
+}
+
 let failed = false;
+let brain;
 try {
   await new Promise((resolveListen, rejectListen) => {
     server.once("error", rejectListen);
@@ -232,14 +252,16 @@ try {
   );
 
   // 1. Version check (must be OpenCode 2.x).
-  const ver = await runCommand("version", [bin, "--version"], 15_000);
+  const ver = await runCommand("version", [bin, "--version"], { timeoutMs: 15_000 });
   assert.equal(ver.code, 0, `opencode --version failed: ${ver.stderr}`);
   const version = /\d+\.\d+\.\d+[\w.-]*/.exec(ver.stdout)?.[0];
   assert.ok(version, `unexpected --version output: ${JSON.stringify(ver.stdout)}`);
   assert.ok(version.startsWith("2."), `expected OpenCode 2.x, got ${version} (${bin})`);
   console.log(`opencode ${version} (${bin})`);
 
-  const runArgs = [bin, "run", "--standalone", "--auto", "--model", "probe/probe", PROMPT];
+  // The Hindsight configuration exists from here on, so the runs below would reach the server if
+  // ordinary startup or an unrelated turn made a Brain call.
+  brain = await openBrain(home);
 
   // 2. Live run with plugin enabled: mandate in system message + every skill & agent + reply text.
   activeLabel = "enabled";
@@ -294,7 +316,9 @@ try {
   writeFileSync(globalConfig, JSON.stringify({ ...config, plugins: [pluginDir] }));
   writeFileSync(modelSheet, "session hook: off\n");
   const skillPrompt = `@${RESEARCH_SKILL} ${PROMPT}`;
+  plannedCalls = [{ name: "skill", input: { id: RESEARCH_SKILL } }];
   const run2 = await runCommand("hook-off", [...runArgs.slice(0, -1), skillPrompt]);
+  plannedCalls = [];
   assert.equal(run2.code, 0, `hook-off run failed (exit ${run2.code}):\n${run2.stdout}\n${run2.stderr}`);
   assert.ok(run2.stdout.includes("DONE"), `hook-off run did not print stub reply DONE:\n${run2.stdout}`);
   const req2 = completionRequest(requests, PROMPT);
@@ -306,23 +330,9 @@ try {
   assert.ok(skillLoaded, "skill tool did not return the empirical-research instructions");
   console.log("PASS: local index, models list, and explicit empirical-research invocation with routing off verified");
 
-  // A native edit indexes an opted-in vault, and a new process can read it.
-  const init = await runCommand("git-init", ["git", "init", "-q"]);
-  assert.equal(init.code, 0, init.stderr);
-  const vaultCli = join(packageDir, "plugins", "pstack", "skills", "brain", "scripts", "vault.mjs");
-  const enable = await runCommand("brain-init", [process.execPath, vaultCli, "init"]);
-  assert.equal(enable.code, 0, enable.stderr);
-  requests.length = 0;
-  activeLabel = "brain-write";
-  const note = await runCommand("brain-write", runArgs);
-  assert.equal(note.code, 0, note.stderr);
-  assert.equal(readFileSync(join(work, "brain", "decision.md"), "utf8"), "# Test decision\n");
-  const index = await runCommand("brain-check", [process.execPath, vaultCli, "check"]);
-  assert.equal(index.code, 0, index.stderr);
-  const memory = await runCommand("brain-list", [process.execPath, vaultCli, "list"]);
-  assert.equal(memory.code, 0, memory.stderr);
-  assert.match(memory.stdout, /\(decision\.md\)/);
-  console.log("PASS: an OpenCode write refreshed the vault, and a fresh process found the note");
+  // Brain: the native tools save, read, correct and refuse, against a Hindsight server on loopback.
+  await brain.stage({ packageDir, root, work, env, evidence, runCommand, modelTurn });
+  console.log("PASS: the brain tools saved, read, corrected and refused through OpenCode, and no brain/ directory exists");
 
   // A project can turn off the whole plugin with the documented ID switch.
   requests.length = 0;
@@ -344,6 +354,7 @@ try {
   console.error(`Kept temp dir (evidence in ${evidence}): ${root}`);
   process.exitCode = 1;
 } finally {
+  await brain?.close();
   server.close();
   if (!failed && !keep) {
     rmSync(root, { recursive: true, force: true });
