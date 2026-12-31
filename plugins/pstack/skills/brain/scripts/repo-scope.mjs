@@ -1,0 +1,236 @@
+// Which project a checkout belongs to, and whether the operator enabled Brain for it. The
+// binding lives in the operator's settings, outside every checkout, and is verified against Git
+// before each read or write. The raw origin URL never leaves this module: it can hold credentials.
+import { execFileSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { denied, disabled, invalid, unavailable } from "./brain-error.mjs";
+
+const NAMESPACE = "pstack.brain.v1";
+const MAX_SETTINGS_BYTES = 1024 * 1024;
+const EXPLICIT_KEY = /^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)+$/;
+const SCP_LIKE = /^(?:[^@/:\s]+@)?([^@/:\s]+):(?!\/)(.+)$/;
+const GITHUB_PATH = /^\/?([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/*$/;
+const PORTS = { "ssh:": ["", "22", "443"], "https:": [""], "git:": ["", "9418"] };
+
+const sha256 = (value) => createHash("sha256").update(value, "utf8").digest("hex");
+const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+
+export function isInside(root, target) {
+  const path = relative(root, target);
+  return path === "" || (!isAbsolute(path) && path !== ".." && !path.startsWith(`..${sep}`));
+}
+
+// Inherited GIT_* variables can point Git at another repository, so none reaches the child.
+function git(cwd, env, args) {
+  const clean = Object.fromEntries(Object.entries(env).filter(([key]) => !/^GIT_/i.test(key)));
+  try {
+    return execFileSync("git", args, { cwd, env: clean, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 })
+      .replace(/\r?\n$/, "");
+  } catch (error) {
+    if (error.code === "ENOENT") throw unavailable("Git is required and was not found on PATH.");
+    return undefined;
+  }
+}
+
+// A linked worktree shares the common directory of its main checkout, so it resolves to the same
+// root and inherits that checkout's binding. `worktree` is the directory the session edits, which
+// differs from `root` only in a linked worktree.
+function locate(directory, env) {
+  let real;
+  try {
+    real = typeof directory === "string" && isAbsolute(directory) ? realpathSync(directory) : undefined;
+  } catch {
+    real = undefined;
+  }
+  if (!real || !statSync(real).isDirectory()) throw unavailable("The working directory must be an existing absolute path.");
+  const output = git(real, env, ["rev-parse", "--git-common-dir"]);
+  if (output === undefined) throw unavailable("Brain needs a Git checkout, and this directory is not inside one.");
+  const commonDir = realpathSync(resolve(real, output));
+  if (basename(commonDir) !== ".git") {
+    throw unavailable("Brain supports a normal checkout and its linked worktrees, not a bare repository or a submodule.");
+  }
+  const top = git(real, env, ["rev-parse", "--show-toplevel"]);
+  return { commonDir, root: dirname(commonDir), worktree: top === undefined ? real : realpathSync(top) };
+}
+
+function githubKey(raw) {
+  let protocol = "ssh:";
+  let host;
+  let path;
+  const scp = raw.includes("://") ? null : SCP_LIKE.exec(raw);
+  if (scp) {
+    [, host, path] = scp;
+  } else {
+    let url;
+    try {
+      url = new URL(raw);
+    } catch {
+      return undefined;
+    }
+    if (!PORTS[url.protocol]?.includes(url.port) || url.search || url.hash) return undefined;
+    ({ protocol, hostname: host, pathname: path } = url);
+  }
+  const hosts = protocol === "ssh:" ? ["github.com", "ssh.github.com"] : ["github.com"];
+  const match = GITHUB_PATH.exec(path);
+  if (!hosts.includes(host.toLowerCase()) || !match || [".", ".."].includes(match[1]) || [".", ".."].includes(match[2])) return undefined;
+  return `github.com/${match[1]}/${match[2]}`.toLowerCase();
+}
+
+function withoutUserinfo(raw) {
+  try {
+    const url = new URL(raw);
+    if (url.host) {
+      url.username = "";
+      url.password = "";
+      return url.href;
+    }
+  } catch {
+    // Not a URL: an scp-like address or a path.
+  }
+  return raw.replace(/^[^@/:\s]+@(?=[^@/:\s]+:)/, "");
+}
+
+// `key` is set only when origin names exactly one GitHub repository. `digest` lets an explicit
+// binding notice a later change of origin without storing the URL.
+function readOrigin(commonDir, env) {
+  const output = git(dirname(commonDir), env, ["--git-dir", commonDir, "config", "--get-all", "remote.origin.url"]) ?? "";
+  const urls = [...new Set(output.split(/\r?\n/).filter((line) => line.trim() !== ""))];
+  return {
+    key: urls.length === 1 ? githubKey(urls[0]) : undefined,
+    digest: urls.length === 0 ? "none" : `sha256:${sha256(urls.map(withoutUserinfo).sort().join("\n"))}`,
+  };
+}
+
+// The real path of a file that may not exist yet: its deepest existing ancestor decides.
+function realTarget(path) {
+  const missing = [];
+  for (let current = resolve(path); ; current = dirname(current)) {
+    try {
+      return join(realpathSync(current), ...missing);
+    } catch {
+      if (dirname(current) === current) return path;
+      missing.unshift(basename(current));
+    }
+  }
+}
+
+function settingsPath({ env, home }, { root, worktree }) {
+  const configured = env.XDG_CONFIG_HOME;
+  const base = typeof configured === "string" && isAbsolute(configured) ? configured : join(home, ".config");
+  const path = join(base, "pstack", "brain.json");
+  const target = realTarget(path);
+  if (isInside(root, target) || isInside(worktree, target)) {
+    throw denied("The Brain settings path is inside the checkout. Workspace content cannot enable Brain.");
+  }
+  return path;
+}
+
+function readSettings(path) {
+  try {
+    const info = statSync(path, { throwIfNoEntry: false });
+    if (!info) return { checkouts: {}, text: undefined };
+    if (!info.isFile() || info.size > MAX_SETTINGS_BYTES) throw new Error("not a regular file under 1 MiB");
+    const text = readFileSync(path, "utf8");
+    const settings = JSON.parse(text);
+    if (!isObject(settings) || settings.schemaVersion !== 1 || !isObject(settings.checkouts)) throw new Error("unknown schema");
+    return { checkouts: settings.checkouts, text };
+  } catch {
+    throw denied(`The Brain settings file ${path} is unreadable or has an unknown schema version.`);
+  }
+}
+
+// Each writer publishes a complete file by rename, and re-reads just before it does, so two
+// concurrent enables cannot drop each other's entry and a killed writer leaves no lock behind.
+function updateSettings(path, change) {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const before = readSettings(path);
+    const next = `${JSON.stringify({ schemaVersion: 1, checkouts: change(before.checkouts) }, null, 2)}\n`;
+    if (next === before.text) return;
+    const temporary = `${path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+    try {
+      writeFileSync(temporary, next, { mode: 0o600, flag: "wx" });
+      if (readSettings(path).text === before.text) {
+        renameSync(temporary, path);
+        return;
+      }
+    } finally {
+      rmSync(temporary, { force: true });
+    }
+  }
+  throw unavailable("The Brain settings file kept changing during the update. Run the command again.");
+}
+
+function scopeOf({ root, worktree }, repo) {
+  const project = repo.slice(repo.lastIndexOf("/") + 1);
+  return {
+    root,
+    worktree,
+    repo,
+    project,
+    repoDigest: sha256(`${NAMESPACE}\n${repo}`).slice(0, 24),
+    tags: [`project:${project}`, `repo:${repo}`, "pstack:brain"],
+  };
+}
+
+export function resolveScope({ directory, env, home }) {
+  const checkout = locate(directory, env);
+  const { root, commonDir } = checkout;
+  const entry = readSettings(settingsPath({ env, home }, checkout)).checkouts[root];
+  if (entry === undefined) {
+    throw disabled("Brain is not enabled for this checkout. The operator enables it with the brain CLI command: enable");
+  }
+  const origin = readOrigin(commonDir, env);
+  const bound = isObject(entry) && typeof entry.repo === "string" && (
+    entry.binding === "origin"
+      ? origin.key === entry.repo
+      : entry.binding === "explicit" && EXPLICIT_KEY.test(entry.repo) && origin.key === undefined && origin.digest === entry.origin
+  );
+  if (!bound) {
+    throw denied("The origin of this checkout does not match the repository Brain was enabled for. The operator can run enable again to authorize it.");
+  }
+  return scopeOf(checkout, entry.repo);
+}
+
+export function enableScope({ directory, env, home, repo }) {
+  const checkout = locate(directory, env);
+  const { root, commonDir } = checkout;
+  const path = settingsPath({ env, home }, checkout);
+  const origin = readOrigin(commonDir, env);
+  let entry;
+  if (origin.key) {
+    if (repo !== undefined && repo !== origin.key) {
+      throw invalid("--repo differs from the repository that origin names. Omit --repo for this checkout.");
+    }
+    entry = { repo: origin.key, binding: "origin" };
+  } else {
+    if (repo === undefined) {
+      throw invalid("The origin of this checkout does not name one GitHub repository. Pass --repo <key>, for example --repo github.com/owner/name.");
+    }
+    if (typeof repo !== "string" || repo.length > 200 || !EXPLICIT_KEY.test(repo)) {
+      throw invalid("--repo must be a lower-case key of two or more segments, such as github.com/owner/name, 200 characters at most.");
+    }
+    entry = { repo, binding: "explicit", origin: origin.digest };
+  }
+  updateSettings(path, (checkouts) => ({ ...checkouts, [root]: entry }));
+  return scopeOf(checkout, entry.repo);
+}
+
+export function disableScope({ directory, env, home }) {
+  const checkout = locate(directory, env);
+  const { root } = checkout;
+  const path = settingsPath({ env, home }, checkout);
+  if (!Object.hasOwn(readSettings(path).checkouts, root)) return { root, removed: false };
+  updateSettings(path, ({ [root]: removed, ...rest }) => rest);
+  return { root, removed: true };
+}
+
+export function readProvenance({ directory, env }) {
+  const real = realpathSync(directory);
+  return {
+    branch: git(real, env, ["symbolic-ref", "--quiet", "--short", "HEAD"]) || null,
+    revision: git(real, env, ["rev-parse", "--quiet", "--verify", "HEAD^{commit}"]) || null,
+  };
+}
