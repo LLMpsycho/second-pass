@@ -46,6 +46,8 @@ export async function startFixture() {
     // documents (seed, remove). It may return "drop" to destroy the socket instead of answering,
     // or { items, total } to replace either field of the answer.
     onList: undefined,
+    // Runs before every request is routed, with { method, path }. It may return "drop".
+    onRequest: undefined,
     seed(bankId, { id, text, tags, metadata = null, createdAt }) {
       return store(bank(bankId), { id, text, tags, metadata, createdAt });
     },
@@ -213,6 +215,7 @@ export async function startFixture() {
   }
 
   function route(method, url, body, headers) {
+    if (fixture.onRequest?.({ method, path: url.pathname }) === "drop") return "drop";
     if (switches.redirect) return { status: 307, headers: { location: `${switches.redirect}${url.pathname}${url.search}` }, body: {} };
     if (switches.status) return { status: switches.status, body: { detail: `fixture: rejected ${headers.authorization ?? "no credentials"}` } };
     const match = ROUTE.exec(url.pathname);

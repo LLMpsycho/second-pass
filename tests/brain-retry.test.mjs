@@ -280,6 +280,27 @@ test("other text at the ID of a revision is a conflict while its operation is st
   expect(await waiting).toBe("conflict");
 }, 60_000);
 
+test("a document that cannot be read while a save waits does not end the save", async () => {
+  const { fixture, workspace, root } = await setup();
+  const { save } = await brainModule("brain-store.mjs");
+  fixture.switches.operations = "pending";
+  // The two reads of the document that follow the retain get no answer.
+  let failures = 2;
+  fixture.onRequest = ({ method, path }) => {
+    if (method !== "GET" || !/\/documents\/./.test(path) || fixture.count("POST") === 0 || failures === 0) return undefined;
+    failures--;
+    return "drop";
+  };
+  const waiting = save(
+    { directory: root, readEnv: workspace.readEnv, home: workspace.home, pollBudgetMs: 10_000 },
+    { ...note, text: "Read back after two failures." },
+  ).then((result) => result.status, (error) => `${error.code}: ${error.message}`);
+  await Promise.race([waiting, fixture.waitFor(() => failures === 0)]);
+  fixture.release();
+  expect(await waiting).toBe("stored");
+  expect([failures, fixture.count("POST")]).toEqual([0, 1]);
+}, 30_000);
+
 test("the last allowed attempt fails without naming a next attempt", async () => {
   const { fixture, workspace, root, brain } = await setup();
   const { save } = await brainModule("brain-store.mjs");
