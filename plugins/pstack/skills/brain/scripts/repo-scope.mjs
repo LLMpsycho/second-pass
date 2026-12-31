@@ -22,11 +22,17 @@ export function isInside(root, target) {
   return path === "" || (!isAbsolute(path) && path !== ".." && !path.startsWith(`..${sep}`));
 }
 
-// Inherited GIT_* variables can point Git at another repository, so none reaches the child.
+// The Git child gets only these variables, and only those that are set. An inherited GIT_*
+// variable could point Git at another repository, and no credential of the caller reaches Git.
+const GIT_ENVIRONMENT = [
+  "PATH", "HOME", "XDG_CONFIG_HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "SYSTEMROOT", "APPDATA", "LOCALAPPDATA",
+  "PROGRAMDATA", "PATHEXT", "TMPDIR", "TEMP", "TMP",
+];
+
 function git(cwd, env, args) {
-  const clean = Object.fromEntries(Object.entries(env).filter(([key]) => !/^GIT_/i.test(key)));
+  const allowed = Object.fromEntries(GIT_ENVIRONMENT.filter((name) => env[name] !== undefined).map((name) => [name, env[name]]));
   try {
-    return execFileSync("git", args, { cwd, env: clean, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 })
+    return execFileSync("git", args, { cwd, env: allowed, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 })
       .replace(/\r?\n$/, "");
   } catch (error) {
     if (error.code === "ENOENT") throw unavailable("Git is required and was not found on PATH.");
