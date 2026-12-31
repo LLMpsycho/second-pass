@@ -8,6 +8,7 @@ import { isInside } from "./repo-scope.mjs";
 
 const MAX_CONFIG_BYTES = 1024 * 1024;
 const OVERRIDE_SECTIONS = ["harnesses", "paths", "banks"];
+const NESTED_SECTIONS = ["paths", "banks"];
 const SENSITIVE_KEYS = new Set([
   "serverMode", "apiUrl", "apiPort", "apiToken", "apiTokenEnv", "apiHeaders", "apiHeadersCommand", "bankId",
   "dynamicBankId", "bankIdTemplate", "mapPathToBank", "resolveWorktrees", "optInOnly", "optInPaths", "requireGitRepo",
@@ -83,15 +84,22 @@ function refuseOverrides(config) {
       (typeof value === "object" && Object.keys(value).length === 0);
     if (!empty) throw denied(`The Hindsight setting ${setting} is not supported by Brain. Remove it to use Brain with this configuration.`);
   }
-  for (const section of OVERRIDE_SECTIONS) {
-    const entries = config[section];
-    if (entries === undefined || entries === null) continue;
-    if (!isObject(entries)) throw denied(`The Hindsight section ${section} must be an object.`);
-    for (const entry of Object.values(entries)) {
-      if (!isObject(entry)) throw denied(`Each entry of the Hindsight section ${section} must be an object.`);
-      const overridden = Object.keys(entry).find((name) => SENSITIVE_KEYS.has(name));
-      if (overridden) throw denied(`The Hindsight section ${section} overrides ${overridden}. Brain cannot resolve that override.`);
-    }
+  for (const section of OVERRIDE_SECTIONS) refuseSection(section, config[section]);
+  // A harness entry is a configuration layer of its own: the plugin merges its banks and paths
+  // sections into the effective configuration, so the same rule applies to them.
+  for (const layer of Object.values(config.harnesses ?? {})) {
+    for (const section of NESTED_SECTIONS) refuseSection(`${section} of a harnesses entry`, layer[section]);
+  }
+}
+
+// Every entry of a section is an object, and none of them sets a field that Brain depends on.
+function refuseSection(label, entries) {
+  if (entries === undefined || entries === null) return;
+  if (!isObject(entries)) throw denied(`The Hindsight section ${label} must be an object.`);
+  for (const entry of Object.values(entries)) {
+    if (!isObject(entry)) throw denied(`Each entry of the Hindsight section ${label} must be an object.`);
+    const overridden = Object.keys(entry).find((name) => SENSITIVE_KEYS.has(name));
+    if (overridden) throw denied(`The Hindsight section ${label} overrides ${overridden}. Brain cannot resolve that override.`);
   }
 }
 
