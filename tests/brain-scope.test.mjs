@@ -119,6 +119,78 @@ test("a linked worktree inherits the binding of the main checkout", async () => 
   expect(outcome(await inLinked(["list"], { env: { HINDSIGHT_CONFIG: join(linked, "hindsight.json") } }))).toEqual([1, "denied"]);
 }, 30_000);
 
+test("a directory that forges a link to an enabled checkout gets none of its scope", async () => {
+  const { fixture, workspace } = await setup();
+  const { root, brain } = workspace.checkout({ origin: ORIGIN });
+  git(root, workspace.env, "commit", "-q", "--allow-empty", "-m", "initial");
+  const linked = join(scratch("pstack-brain-linked-"), "feature");
+  git(root, workspace.env, "worktree", "add", "-q", "-b", "feature", linked);
+  await enable(brain);
+
+  const gitDir = join(root, ".git");
+  const forgeries = [
+    ["a .git file that names the .git of the checkout", (directory) => writeFileSync(join(directory, ".git"), `gitdir: ${gitDir}\n`)],
+    ["a .git file that names the entry of a linked worktree", (directory) => {
+      writeFileSync(join(directory, ".git"), `gitdir: ${join(gitDir, "worktrees", "feature")}\n`);
+    }],
+    ["a .git directory that names the .git of the checkout as its common directory", (directory) => {
+      mkdirSync(join(directory, ".git"));
+      writeFileSync(join(directory, ".git", "commondir"), `${gitDir}\n`);
+      copyFileSync(join(gitDir, "HEAD"), join(directory, ".git", "HEAD"));
+    }],
+  ];
+  for (const [name, forge] of forgeries) {
+    const directory = scratch("pstack-brain-forged-");
+    forge(directory);
+    const forged = workspace.brainIn(directory);
+    for (const command of [["status"], ["list"], ["enable"], ["disable"]]) {
+      expect(outcome(await forged(command)), `${name}: ${command}`).toEqual([1, "denied"]);
+    }
+    expect(outcome(await forged(saveArgs({ topic: "forged", title: "Forged" }), { input: "Body." })), name).toEqual([1, "denied"]);
+  }
+  expect(fixture.requests).toEqual([]);
+
+  // The checkout is still enabled, and its registered worktree still shares its scope.
+  expect((await brain(["status"])).json).toMatchObject({ status: "ok", enabled: true });
+  expect((await workspace.brainIn(linked)(["status"])).json).toMatchObject({ status: "ok", enabled: true });
+}, 60_000);
+
+test("a directory inside .git is unavailable, and a subdirectory of the checkout works", async () => {
+  const { fixture, workspace } = await setup();
+  const { root, brain } = workspace.checkout({ origin: ORIGIN });
+  await enable(brain);
+
+  const inside = join(root, ".git", "inside");
+  mkdirSync(inside);
+  const fromInside = workspace.brainIn(inside);
+  for (const command of [["status"], ["list"], ["enable"]]) {
+    expect(outcome(await fromInside(command)), `${command}`).toEqual([1, "unavailable"]);
+  }
+  expect(outcome(await fromInside(saveArgs({ topic: "inside", title: "Inside" }), { input: "Body." }))).toEqual([1, "unavailable"]);
+  expect(fixture.requests).toEqual([]);
+
+  const nested = join(root, "packages", "app");
+  mkdirSync(nested, { recursive: true });
+  const fromNested = workspace.brainIn(nested);
+  expect((await fromNested(["status"])).json).toMatchObject({ status: "ok", enabled: true, repo: "github.com/acme/widgets" });
+  const id = await stored(fromNested, "nested", "Written in a subdirectory.");
+  expect((await brain(["get", id, "--text"])).stdout).toBe("Written in a subdirectory.");
+}, 30_000);
+
+test("a Git that cannot list the worktrees of the repository gives no scope", async () => {
+  const { fixture, workspace } = await setup();
+  const { brain } = workspace.checkout({ origin: ORIGIN });
+  await enable(brain);
+  // This wrapper fails the worktree command, as a Git older than 2.36 fails its -z option.
+  const bin = scratch("pstack-brain-bin-");
+  const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(bin, "git"), `#!/bin/sh\nfor word in "$@"; do [ "$word" = worktree ] && exit 129; done\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
+  const env = { PATH: `${bin}:${workspace.env.PATH}` };
+  expect(outcome(await brain(["status"], { env }))).toEqual([1, "unavailable"]);
+  expect(outcome(await brain(["list"], { env }))).toEqual([1, "unavailable"]);
+  expect(fixture.requests).toEqual([]);
+}, 30_000);
+
 test("changing origin after enabling is denied", async () => {
   const { fixture, workspace } = await setup();
   const { root, brain } = workspace.checkout({ origin: ORIGIN });
