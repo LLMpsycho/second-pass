@@ -104,12 +104,19 @@ async function stage({ packageDir, root, work, env, evidence, runCommand, modelT
   assert.equal(await records("brain-idle-status", work), 0, "an idle turn left a record");
   proved.push(fixture ? "an idle turn sent no request to the Hindsight server" : "an idle turn left no record");
 
-  // Proposal-only turn. The model does what a proposing workflow does: it reads the status and
-  // the list, answers with a proposal as plain text, and calls no save. The reads reach the
-  // server, no retain request is sent, and the project still has no record.
+  // Proposal-only turn. The model does what a proposing workflow does: it loads the packaged Brain
+  // Plan instructions, reads the status and the list, answers with a proposal as plain text, and
+  // calls no save. The instructions that reach the model hold the approval rule, the reads reach
+  // the server, no retain request is sent, and the project still has no record.
   const received = fixture?.requests.length;
   const proposal = "PROPOSAL: save the decision Release gate under the topic release-gate. Approve it to save.";
-  const [seen, empty] = await answers("brain-proposal", work, [status, list], proposal);
+  const turn = await modelTurn("brain-proposal", work, [{ name: "skill", input: { id: "pstack-brain-plan" } }, status, list], proposal);
+  assert.ok(turn.routed, "brain-proposal: the turn ran without the routing mandate");
+  assert.equal(turn.results.length, 3, `brain-proposal: expected 3 tool results, got: ${JSON.stringify(turn.results)}`);
+  for (const rule of ["Invoking this skill alone does not save the plan.", "only after the user approves that exact plan"]) {
+    assert.ok(turn.results[0].includes(rule), `the Brain Plan instructions that reached the model lack the rule: ${rule}`);
+  }
+  const [seen, empty] = turn.results.slice(1).map((result) => JSON.parse(result));
   assert.deepEqual([seen.status, seen.repo, seen.records], ["ok", repo, 0], JSON.stringify(seen));
   assert.deepEqual([empty.status, empty.topics], ["ok", []], JSON.stringify(empty));
   if (fixture) {
@@ -117,7 +124,7 @@ async function stage({ packageDir, root, work, env, evidence, runCommand, modelT
     assert.equal(fixture.count("POST", RETAIN), 0, "a proposal-only turn sent a retain request");
   }
   assert.equal(await records("brain-proposal-status", work), 0, "a proposal that nobody approved became a record");
-  proved.push(`a proposal-only turn (status, list, then the proposal as text) read from the server${fixture ? ", sent no retain request" : ""} and left no record`);
+  proved.push(`a proposal-only turn (the Brain Plan instructions with their approval rule, status, list, then the proposal as text) read from the server${fixture ? ", sent no retain request" : ""} and left no record`);
 
   // A save call stores the exact text, and a fresh CLI process prints it.
   const [saved] = await answers("brain-save", work, [save(note)]);
