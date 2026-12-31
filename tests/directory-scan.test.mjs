@@ -46,6 +46,8 @@ const VERIFIED = [
 // is written to hold neither shape and stays that way. VERIFIED means a scan
 // passed the file, so a file moves there only after a scan has read it.
 const WRITTEN_CLEAN = [
+  // Hands the store its reader of one variable, and prints what the store answers.
+  "opencode/brain-tools.js",
   "skills/brain/scripts/brain-error.mjs",
   "skills/brain/scripts/brain-store.mjs",
   "skills/brain/scripts/brain.mjs",
