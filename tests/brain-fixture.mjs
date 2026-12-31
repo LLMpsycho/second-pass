@@ -15,8 +15,10 @@ export async function startFixture() {
   const operationOwners = new Map();
   const requests = [];
   const switches = {
-    // "complete": an operation finishes as soon as it is accepted. "pending": it waits for
-    // release(). "fail": it ends as failed and stores nothing.
+    // What an accepted retain does. "complete": the operation completes and stores its document.
+    // "pending": it waits for release(). "fail": it ends as failed and stores nothing.
+    // "hollow": it reports completed at once, and its document appears only at release().
+    // "fail-stored": it ends as failed although its document is stored.
     operations: "complete",
     // The error_message of an operation that ends as failed.
     failure: "fixture: the retain failed",
@@ -61,12 +63,20 @@ export async function startFixture() {
     forgetOperations(bankId) {
       banks.get(bankId)?.operations.clear();
     },
+    // Puts an operation into any status. Its document stays as it is.
+    setOperationStatus(bankId, id, status) {
+      const operation = banks.get(bankId)?.operations.get(id);
+      if (!operation) throw new Error(`The fixture has no operation ${id}.`);
+      operation.status = status;
+    },
     count(method, pattern = /./) {
       return requests.filter((request) => request.method === method && pattern.test(request.path)).length;
     },
     release() {
       for (const entry of banks.values()) {
-        for (const operation of entry.operations.values()) if (operation.status === "pending") complete(entry, operation);
+        for (const operation of entry.operations.values()) {
+          if (operation.status === "pending" || (operation.status === "completed" && !operation.stored)) complete(entry, operation);
+        }
       }
     },
     async waitFor(predicate, timeoutMs = 10000) {
@@ -102,7 +112,7 @@ export async function startFixture() {
   function complete(entry, operation) {
     const { document_id: id, content, tags = [], metadata = null } = operation.item;
     store(entry, { id, text: content, tags, metadata });
-    operation.status = "completed";
+    Object.assign(operation, { status: "completed", stored: true });
   }
 
   function timestamp(micros) {
@@ -138,10 +148,12 @@ export async function startFixture() {
     const entry = bank(bankId);
     // A replay returns the first operation. The payload is not compared, as on the real server.
     if (!entry.operations.has(body.operation_id)) {
-      const operation = { id: body.operation_id, item, status: "pending", error: null };
+      const operation = { id: body.operation_id, item, status: "pending", error: null, stored: false };
       entry.operations.set(operation.id, operation);
-      if (switches.operations === "complete") complete(entry, operation);
-      if (switches.operations === "fail") Object.assign(operation, { status: "failed", error: switches.failure });
+      const mode = switches.operations;
+      if (mode === "complete" || mode === "fail-stored") complete(entry, operation);
+      if (mode === "hollow") operation.status = "completed";
+      if (mode === "fail" || mode === "fail-stored") Object.assign(operation, { status: "failed", error: switches.failure });
     }
     if (switches.loseAcknowledgement) return "drop";
     return { status: 200, body: { success: true, bank_id: bankId, items_count: 1, async: true, operation_id: body.operation_id } };
