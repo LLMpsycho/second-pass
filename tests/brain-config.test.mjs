@@ -144,6 +144,16 @@ test("the token is apiToken, then the variable apiTokenEnv names, then HINDSIGHT
   expect(fixture.requests.filter((request) => "authorization" in request.headers)).toEqual([]);
 }, 30_000);
 
+test("the variable apiTokenEnv names is trimmed before it becomes the Bearer header", async () => {
+  const { fixture, workspace, brain } = await setup();
+  workspace.configure({ apiTokenEnv: "BRAIN_NAMED_TOKEN" });
+  // A token read from a file into a variable often keeps its final newline.
+  const result = await brain(["list"], { env: { BRAIN_NAMED_TOKEN: "  named-token\n" } });
+  expect(outcome(result), result.stdout + result.stderr).toEqual([0, "ok"]);
+  expect(fixture.requests.length).toBeGreaterThan(0);
+  expect([...new Set(fixture.requests.map((request) => request.headers.authorization))]).toEqual(["Bearer named-token"]);
+}, 30_000);
+
 test("the token stays out of the output when the server answers 401 or 500", async () => {
   const { fixture, workspace, brain } = await setup();
   workspace.configure({ apiToken: "secret-token-value" });
