@@ -163,10 +163,14 @@ test("a directory inside .git is unavailable, and a subdirectory of the checkout
   const inside = join(root, ".git", "inside");
   mkdirSync(inside);
   const fromInside = workspace.brainIn(inside);
-  for (const command of [["status"], ["list"], ["enable"]]) {
-    expect(outcome(await fromInside(command)), `${command}`).toEqual([1, "unavailable"]);
+  const refusals = [
+    await fromInside(["status"]), await fromInside(["list"]), await fromInside(["enable"]),
+    await fromInside(saveArgs({ topic: "inside", title: "Inside" }), { input: "Body." }),
+  ];
+  for (const refusal of refusals) {
+    expect(outcome(refusal), refusal.stdout).toEqual([1, "unavailable"]);
+    expect(refusal.json.message).toContain("working tree");
   }
-  expect(outcome(await fromInside(saveArgs({ topic: "inside", title: "Inside" }), { input: "Body." }))).toEqual([1, "unavailable"]);
   expect(fixture.requests).toEqual([]);
 
   const nested = join(root, "packages", "app");
@@ -186,8 +190,10 @@ test("a Git that cannot list the worktrees of the repository gives no scope", as
   const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
   writeFileSync(join(bin, "git"), `#!/bin/sh\nfor word in "$@"; do [ "$word" = worktree ] && exit 129; done\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
   const env = { PATH: `${bin}:${workspace.env.PATH}` };
-  expect(outcome(await brain(["status"], { env }))).toEqual([1, "unavailable"]);
-  expect(outcome(await brain(["list"], { env }))).toEqual([1, "unavailable"]);
+  for (const refusal of [await brain(["status"], { env }), await brain(["list"], { env })]) {
+    expect(outcome(refusal), refusal.stdout).toEqual([1, "unavailable"]);
+    expect(refusal.json.message).toContain("list the worktrees");
+  }
   expect(fixture.requests).toEqual([]);
 }, 30_000);
 
