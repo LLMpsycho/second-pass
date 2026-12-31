@@ -1,6 +1,7 @@
 // Shared setup for the Brainmaxxing tests and the manual contract script. It imports nothing
 // from bun:test: the caller passes the function that makes a temporary directory.
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -30,6 +31,13 @@ export function isolatedEnv(home, extra = {}) {
     HINDSIGHT_CONFIG: join(home, "hindsight.json"),
     ...extra,
   };
+}
+
+// Where the setting of one checkout lives. A test that inspects the file or plants a bad one
+// takes the path from here, so the tests state the path rule once.
+export function settingsFile(configHome, root) {
+  const digest = createHash("sha256").update(`pstack.brain.v1\n${root}`, "utf8").digest("hex").slice(0, 32);
+  return join(configHome, "pstack", "brain-checkouts", `${digest}.json`);
 }
 
 export function git(cwd, env, ...args) {
@@ -93,7 +101,7 @@ export function createWorkspace({ makeDir, apiUrl, bankId = "pstack-brain-test",
   };
   // What a module gets instead of the environment: a read of one variable by name.
   const readEnv = (name) => env[name];
-  return { home, env, readEnv, bankId, configure, checkout, brainIn };
+  return { home, env, readEnv, bankId, configure, checkout, brainIn, settingsFile: (root) => settingsFile(env.XDG_CONFIG_HOME, root) };
 }
 
 // A fixture server, a home, and one enabled checkout of the Acme/Widgets project.

@@ -1,8 +1,8 @@
 // Enablement and project scope: which checkout may read and write which records.
 import { expect, onTestFinished, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { startFixture } from "./brain-fixture.mjs";
 import { createWorkspace, git, ORIGIN, saveArgs, TAGS } from "./brain-harness.mjs";
 import { scratch } from "./scratch.mjs";
@@ -29,7 +29,7 @@ async function stored(brain, topic, text) {
 
 test("before enable, status reports disabled without a request, and list and save refuse", async () => {
   const { fixture, workspace } = await setup();
-  const { brain } = workspace.checkout({ origin: ORIGIN });
+  const { root, brain } = workspace.checkout({ origin: ORIGIN });
   const status = await brain(["status"]);
   expect(status.status).toBe(0);
   expect(status.json).toMatchObject({ status: "disabled", enabled: false });
@@ -46,12 +46,17 @@ test("before enable, status reports disabled without a request, and list and sav
     bank: workspace.bankId, writable: true, server: "reachable", records: 0, complete: true,
   });
 
-  const settings = join(workspace.home, ".config", "pstack", "brain.json");
+  const settings = workspace.settingsFile(root);
   expect(statSync(settings).mode & 0o777).toBe(0o600);
-  expect(statSync(join(settings, "..")).mode & 0o777).toBe(0o700);
+  expect(statSync(dirname(settings)).mode & 0o777).toBe(0o700);
+  expect(readFileSync(settings, "utf8")).toBe(
+    `${JSON.stringify({ schemaVersion: 1, root, repo: "github.com/acme/widgets", binding: "origin" }, null, 2)}\n`,
+  );
 
   expect((await brain(["disable"])).json).toMatchObject({ status: "ok", enabled: false, removed: true });
+  expect(existsSync(settings)).toBe(false);
   expect(outcome(await brain(["list"]))).toEqual([1, "disabled"]);
+  expect((await brain(["disable"])).json).toMatchObject({ status: "ok", enabled: false, removed: false });
 }, 30_000);
 
 test("every GitHub form of one origin gives the same repository key and tags", async () => {
@@ -65,12 +70,12 @@ test("every GitHub form of one origin gives the same repository key and tags", a
     "git://github.com/ACME/WIDGETS.git",
   ];
   for (const origin of forms) {
-    const { brain } = workspace.checkout({ origin });
+    const { root, brain } = workspace.checkout({ origin });
     const result = await brain(["enable"]);
     expect(result.json, origin).toMatchObject({ status: "ok", repo: "github.com/acme/widgets", tags: TAGS });
     expect(result.stdout + result.stderr).not.toContain("url-secret-value");
+    expect(readFileSync(workspace.settingsFile(root), "utf8"), origin).not.toContain("url-secret-value");
   }
-  expect(readFileSync(join(workspace.home, ".config", "pstack", "brain.json"), "utf8")).not.toContain("url-secret-value");
 
   for (const origin of ["https://gitlab.com/acme/widgets.git", "https://github.com.evil.example/acme/widgets", "https://github.com/acme", "/srv/git/widgets.git"]) {
     const { brain } = workspace.checkout({ origin });
@@ -136,6 +141,9 @@ test("a checkout without an origin needs --repo, and a later GitHub origin is de
   expect(outcome(await brain(["enable", "--repo", "Not A Key"]))).toEqual([1, "invalid"]);
   const enabled = await enable(brain, "--repo", "local/widgets");
   expect(enabled).toMatchObject({ repo: "local/widgets", project: "widgets", tags: ["project:widgets", "repo:local/widgets", "pstack:brain"] });
+  expect(JSON.parse(readFileSync(workspace.settingsFile(root), "utf8"))).toEqual({
+    schemaVersion: 1, root, repo: "local/widgets", binding: "explicit", origin: "none",
+  });
   const id = await stored(brain, "explicit", "Written under an explicit key.");
   expect((await brain(["get", id, "--text"])).stdout).toBe("Written under an explicit key.");
 
@@ -203,24 +211,56 @@ test("the Git child receives none of the caller's secrets", async () => {
   }
 }, 30_000);
 
-// Not true yet, so it is a todo. The settings update is not mutually exclusive (see
-// updateSettings in repo-scope.mjs): a burst can end with a writer out of attempts, or with a
-// lost entry while every command reports ok. `bun test --todo` runs it.
-test.todo("eight enable commands started together in eight checkouts leave eight entries", async () => {
+test("eight enable commands started together in eight checkouts enable all eight, and eight disable commands leave none", async () => {
   const { workspace } = await setup();
   const checkouts = Array.from({ length: 8 }, (_, index) => workspace.checkout({ origin: `https://github.com/acme/project-${index}.git` }));
-  const settingsFile = join(workspace.env.XDG_CONFIG_HOME, "pstack", "brain.json");
-  const roots = checkouts.map(({ root }) => root).sort();
-  // One burst can pass by luck, so the writers race several times against one settings file.
+  const together = (args) => Promise.all(checkouts.map(({ brain }) => brain(args)));
+  // A writer that shared a file with another checkout lost an entry in about one burst of forty,
+  // so the checkouts race several times.
   for (let round = 0; round < 6; round++) {
-    const enabled = await Promise.all(checkouts.map(({ brain }) => brain(["enable"])));
-    for (const result of enabled) expect(outcome(result), result.stdout + result.stderr).toEqual([0, "ok"]);
-    expect(Object.keys(JSON.parse(readFileSync(settingsFile, "utf8")).checkouts).sort()).toEqual(roots);
+    for (const result of await together(["enable"])) expect(outcome(result), result.stdout + result.stderr).toEqual([0, "ok"]);
+    expect((await together(["status"])).map((result) => result.json?.enabled)).toEqual(checkouts.map(() => true));
 
-    const disabled = await Promise.all(checkouts.map(({ brain }) => brain(["disable"])));
-    for (const result of disabled) expect(outcome(result), result.stdout + result.stderr).toEqual([0, "ok"]);
-    expect(JSON.parse(readFileSync(settingsFile, "utf8")).checkouts).toEqual({});
+    for (const result of await together(["disable"])) expect(result.json, result.stdout + result.stderr).toMatchObject({ status: "ok", removed: true });
+    expect((await together(["status"])).map((result) => result.json?.status)).toEqual(checkouts.map(() => "disabled"));
   }
+}, 60_000);
+
+test("eight enable commands started together in one checkout all report ok and leave it enabled", async () => {
+  const { workspace } = await setup();
+  const { brain } = workspace.checkout({ origin: ORIGIN });
+  const enabled = await Promise.all(Array.from({ length: 8 }, () => brain(["enable"])));
+  for (const result of enabled) expect(outcome(result), result.stdout + result.stderr).toEqual([0, "ok"]);
+  expect((await brain(["status"])).json).toMatchObject({ status: "ok", enabled: true, repo: "github.com/acme/widgets" });
+}, 30_000);
+
+test("a settings file that names another checkout, or that Brain cannot read, is denied", async () => {
+  const { fixture, workspace } = await setup();
+  const other = workspace.checkout({ origin: ORIGIN });
+  await enable(other.brain);
+  const valid = JSON.parse(readFileSync(workspace.settingsFile(other.root), "utf8"));
+
+  const { root, brain } = workspace.checkout({ origin: ORIGIN });
+  const planted = workspace.settingsFile(root);
+  fixture.requests.length = 0;
+  for (const [name, content] of [
+    ["the root of another checkout", JSON.stringify(valid)],
+    ["no root", JSON.stringify({ ...valid, root: undefined })],
+    ["an unknown schema version", JSON.stringify({ ...valid, root, schemaVersion: 2 })],
+    ["text that is not JSON", "{"],
+    ["a JSON value that is not an object", JSON.stringify([root])],
+    ["a file above the size bound", JSON.stringify({ ...valid, root, padding: "x".repeat(1024 * 1024) })],
+  ]) {
+    writeFileSync(planted, content);
+    for (const command of [["status"], ["list"]]) {
+      expect(outcome(await brain(command)), `${name}: ${command}`).toEqual([1, "denied"]);
+    }
+  }
+  expect(fixture.requests).toEqual([]);
+
+  // The same file with this checkout's own root is a valid setting, so the root decided above.
+  writeFileSync(planted, JSON.stringify({ ...valid, root }));
+  expect(outcome(await brain(["list"]))).toEqual([0, "ok"]);
 }, 60_000);
 
 test("a settings path inside the checkout is denied", async () => {
@@ -231,8 +271,17 @@ test("a settings path inside the checkout is denied", async () => {
   expect(outcome(await brain(["status"], { env }))).toEqual([1, "denied"]);
   expect(outcome(await brain(["list"], { env }))).toEqual([1, "denied"]);
   expect(existsSync(join(root, ".config"))).toBe(false);
+
+  // The directory of the settings files is outside, but it is a link into the checkout.
+  const directory = dirname(workspace.settingsFile(root));
+  mkdirSync(dirname(directory), { recursive: true });
+  mkdirSync(join(root, "planted"));
+  symlinkSync(join(root, "planted"), directory);
+  expect(outcome(await brain(["enable"]))).toEqual([1, "denied"]);
+  expect(outcome(await brain(["status"]))).toEqual([1, "denied"]);
+  expect(readdirSync(join(root, "planted"))).toEqual([]);
   expect(fixture.requests).toEqual([]);
-});
+}, 30_000);
 
 test("a bare repository and a directory outside Git are unavailable", async () => {
   const { fixture, workspace } = await setup();
