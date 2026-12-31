@@ -144,13 +144,24 @@ export async function get(context, { id }) {
   return { status: "ok", record: recordFromDocument(scope, connection.bankId, id, document) };
 }
 
-// The one place where the status of a retain operation becomes a decision. An operation that
-// ended without storing the revision is dead, whatever its final status says.
+// The one place where the status of a retain operation becomes a decision. Each status maps to
+// the state of the attempt when the exact revision can be read back, and when it cannot. Only a
+// dead attempt allows the next one: the operation ended in failure, and nothing was stored.
+const ATTEMPT_STATES = {
+  pending: ["running", "running"],
+  processing: ["running", "running"],
+  completed: ["landed", "unconfirmed"],
+  failed: ["landed", "dead"],
+  cancelled: ["landed", "dead"],
+  // A stored record whose operation the server no longer keeps, or an attempt that was never sent.
+  not_found: ["landed", "unsent"],
+};
+
+// The read-back comes after the status, so a revision that lands between the two is seen.
 async function attemptState(status, readBack) {
-  if (status === "not_found") return { state: "unsent" };
-  if (status === "pending" || status === "processing") return { state: "running" };
-  if (status === "completed" && (await readBack())) return { state: "landed" };
-  return { state: "dead" };
+  const [present, absent] = ATTEMPT_STATES[status];
+  if (present === absent) return present;
+  return (await readBack()) ? present : absent;
 }
 
 async function poll(client, id, readBack, { signal, budgetMs }) {
@@ -164,7 +175,7 @@ async function poll(client, id, readBack, { signal, budgetMs }) {
       status = "pending";
     }
     const state = await attemptState(status, readBack);
-    if (state.state === "landed" || state.state === "dead" || Date.now() + delay > deadline) return state;
+    if (state === "landed" || state === "dead" || Date.now() + delay > deadline) return state;
     try {
       await sleep(delay, undefined, { signal });
     } catch (error) {
@@ -211,22 +222,28 @@ export async function save(context, { kind, topic, title, text, sources = [], su
     provenance: provenance || kind === "plan" ? readProvenance(context) : null,
   });
   const write = { id: revision.id, operationId: operationId(connection.bankId, revision.id, attempt), attempt };
-  const pending = () => ({
-    status: "pending", ...write,
-    message: "Hindsight has not confirmed the save yet. Run the same command again to learn the result.",
-  });
+  const pending = (message) => ({ status: "pending", ...write, message });
+  const waiting = () => pending("Hindsight has not confirmed the save yet. Run the same command again to learn the result.");
   // The save result for each state of this attempt. `replay` is true when this run sent nothing.
   const result = {
-    landed: (state, replay) => ({
+    landed: (replay) => ({
       status: "stored", ...write, ...(replay ? { alreadyStored: true } : {}),
       message: replay ? "This revision was already stored." : "The revision is stored, and its exact text was read back.",
     }),
-    running: pending,
-    unsent: pending,
-    dead: () => ({
-      status: "failed", ...write, nextAttempt: attempt + 1,
-      message: `Hindsight did not store the revision. Save again with attempt ${attempt + 1}.`,
-    }),
+    running: waiting,
+    unsent: waiting,
+    unconfirmed: () => pending(
+      "Hindsight reports the operation as completed, but the exact revision cannot be read back. Run the same command again to learn the result.",
+    ),
+    dead: () => (attempt < MAX_ATTEMPT
+      ? {
+        status: "failed", ...write, nextAttempt: attempt + 1,
+        message: `Hindsight did not store the revision. Save again with attempt ${attempt + 1}.`,
+      }
+      : {
+        status: "failed", ...write,
+        message: `Hindsight did not store the revision, and the attempt limit of ${MAX_ATTEMPT} is reached. Nothing was stored.`,
+      }),
   };
   // Undefined when the revision is absent. Throws `conflict` when other data sits at its ID.
   const readBack = async () => {
@@ -235,18 +252,18 @@ export async function save(context, { kind, topic, title, text, sources = [], su
   };
   const stateOf = async (id) => attemptState(await client.operation(id), readBack);
 
-  // An exact revision that is already stored is accepted before any stale-parent check, so a
-  // retry after a restart succeeds even when a later correction has replaced its parent.
-  if (await readBack()) return result.landed(undefined, true);
+  // The state of this attempt decides first, so an exact revision that is already stored is
+  // accepted before any stale-parent check. A retry after a restart then succeeds even when a
+  // later correction has replaced its parent.
+  const current = await stateOf(write.operationId);
+  if (current !== "unsent") return result[current](true);
   if (attempt > 1) {
     const previous = await stateOf(operationId(connection.bankId, revision.id, attempt - 1));
-    if (previous.state === "landed") return result.landed(previous, true);
-    if (previous.state !== "dead") {
+    if (previous === "landed") return result.landed(true);
+    if (previous !== "dead") {
       throw conflict(`Attempt ${attempt} is allowed only after attempt ${attempt - 1} has failed. Run the save again with attempt ${attempt - 1}.`);
     }
   }
-  const current = await stateOf(write.operationId);
-  if (current.state !== "unsent") return result[current.state](current, true);
 
   await checkLineage(session, revision);
   const sent = await client.retain({
@@ -259,7 +276,7 @@ export async function save(context, { kind, topic, title, text, sources = [], su
   });
   // The server may have applied a retain whose acknowledgement was lost. The same command derives
   // the same IDs, so the rerun finds out.
-  if (sent === "lost") return pending();
+  if (sent === "lost") return waiting();
   const settled = await poll(client, write.operationId, readBack, { signal: context.signal, budgetMs: context.pollBudgetMs ?? POLL_BUDGET_MS });
-  return result[settled.state](settled, false);
+  return result[settled](false);
 }
