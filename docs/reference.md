@@ -17,11 +17,11 @@ Find each skill's instructions in the [skills tree](../plugins/pstack/skills/).
 | `/arena` | run N parallel attempts at the same task and pick the best parts |
 | `/interrogate` | have three different models try to break a diff |
 | `/automate-me` | draft your own personal -mode skill from recent transcripts |
-| `/reflect` | propose skill edits or vault notes from the current session |
-| `/brain` | enable the project vault, find or save a note, or refresh its index |
-| `/meditate` | audit the vault and project skills for stale or contradictory guidance |
+| `/reflect` | propose skill edits or Brainmaxxing records from the current session |
+| `/brain` | enable the project brain, then find, save, or correct a record in the Hindsight bank |
+| `/meditate` | audit the project's Brainmaxxing records and project skills for stale or contradictory guidance |
 | `/ruminate` | find recurring project lessons in past sessions within an explicit scope |
-| `/brain-plan` | plan a change in phases using verified project decisions and principles |
+| `/brain-plan` | plan a change in phases using verified project decisions and principles, and save the plan when you approve |
 | `/brain-review` | review a diff or plan against verified project decisions and principles |
 | `/correct` | find the mistakes agents keep repeating in a repo and make each one impossible, enforced at the highest level that works |
 | `/tdd` | fix a bug by writing the failing test first, then the fix |
