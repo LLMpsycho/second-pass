@@ -33,53 +33,59 @@ async function traverse({ scope, connection, client }) {
   if (Number.isNaN(newest)) throw unavailable("Hindsight documents: unexpected response.");
   walk.cutoff = new Date(Math.floor(newest) + 1).toISOString();
 
+  // A total below the probe's means that a document went away after the probe.
+  const pages = await readPages(client, { tags: scope.tags, cutoff: walk.cutoff, atLeast: probe.total }, (item) => {
+    const record = recordFromListItem(scope, connection.bankId, item);
+    if (record) {
+      walk.records.push(record);
+      return;
+    }
+    walk.skipped++;
+    const parsed = parseRecordId(item.id);
+    if (parsed?.repoDigest === scope.repoDigest) walk.unverifiable.add(topicKey(parsed));
+  });
+  return pages.complete ? walk : stop(pages.reason);
+}
+
+// The one reader of a paged listing. It hands each document to `visit` once. The offset is the
+// number of distinct documents received, so no page is skipped, and the listing is complete only
+// when that number reaches a total that stayed the same on every page.
+async function readPages(client, { tags, cutoff, q, atLeast = 0 }, visit) {
+  const stop = (reason) => ({ complete: false, reason });
   const seen = new Set();
   let total;
   for (let page = 0; page < MAX_PAGES; page++) {
     let result;
     try {
-      result = await client.documents({ tags: scope.tags, cutoff: walk.cutoff, limit: PAGE_SIZE, offset: seen.size });
+      result = await client.documents({ tags, cutoff, q, limit: PAGE_SIZE, offset: seen.size });
     } catch (error) {
       if (error.code !== "unavailable") throw error;
       return stop(`a page could not be read: ${error.message}`);
     }
     if (result.estimate) return stop("the server reported an estimated total");
-    if (result.total < probe.total || (total !== undefined && result.total !== total)) {
+    if (result.total < atLeast || (total !== undefined && result.total !== total)) {
       return stop("the number of documents changed during the listing");
     }
     total = result.total;
     for (const item of result.items) {
       if (seen.has(item.id)) return stop("a document was listed twice");
       seen.add(item.id);
-      const record = recordFromListItem(scope, connection.bankId, item);
-      if (record) {
-        walk.records.push(record);
-        continue;
-      }
-      walk.skipped++;
-      const parsed = parseRecordId(item.id);
-      if (parsed?.repoDigest === scope.repoDigest) walk.unverifiable.add(topicKey(parsed));
+      visit(item);
     }
-    if (seen.size === total) return walk;
+    if (seen.size === total) return { complete: true };
     if (result.items.length === 0) return stop("a page was empty before the listing ended");
   }
-  return stop(`more than ${MAX_PAGES * PAGE_SIZE} documents carry the tags of this project`);
+  return stop(`the listing holds more than ${MAX_PAGES * PAGE_SIZE} documents`);
 }
 
 // The IDs whose text the server's search matched, within the same tags and cutoff as the listing.
+// A document that matched by its ID alone counts as received, and is not a text match.
 async function textMatches({ scope, client }, cutoff, query) {
   const ids = new Set();
-  try {
-    for (let page = 0; page < MAX_PAGES; page++) {
-      const result = await client.documents({ tags: scope.tags, cutoff, q: query, limit: PAGE_SIZE, offset: page * PAGE_SIZE });
-      for (const item of result.items) if (matchedText(item)) ids.add(item.id);
-      if (result.estimate) return { ids, complete: false };
-      if (result.items.length === 0 || (page + 1) * PAGE_SIZE >= result.total) return { ids, complete: true };
-    }
-  } catch (error) {
-    if (error.code !== "unavailable") throw error;
-  }
-  return { ids, complete: false };
+  const pages = await readPages(client, { tags: scope.tags, cutoff, q: query }, (item) => {
+    if (matchedText(item)) ids.add(item.id);
+  });
+  return { ids, complete: pages.complete };
 }
 
 export async function status(context) {
