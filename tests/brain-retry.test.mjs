@@ -75,8 +75,10 @@ test("an operation that stays pending is reported as pending, and a rerun sends 
   expect(outcome(rerun)).toEqual([3, "pending"]);
   expect(rerun.json).toMatchObject({ id: first.id, operationId: first.operationId });
   expect(fixture.count("POST")).toBe(1);
+  // Another attempt number gets the answer for the attempt that is in the queue.
   const second = await brain(saveArgs({ ...note, attempt: 2 }), { input: "Still in the queue." });
-  expect(outcome(second)).toEqual([1, "conflict"]);
+  expect(outcome(second)).toEqual([3, "pending"]);
+  expect(second.json).toMatchObject({ id: first.id, operationId: first.operationId, attempt: 1 });
   expect(fixture.count("POST")).toBe(1);
 
   fixture.release();
@@ -175,6 +177,8 @@ test("the status of the operation and the exact document decide the answer of a 
     expect(rerun.json.id, name).toBe(first.id);
     expect(fixture.count("POST") - posts, name).toBe(retains);
     if (answer === "stored") expect(rerun.json.alreadyStored, name).toBe(retains === 0 ? true : undefined);
+    // An answer names the operation that decided it, and none when the server knows none.
+    expect(rerun.json.operationId, name).toBe(status === "not_found" && present ? undefined : first.operationId);
     if (answer === "failed") expect(rerun.json.nextAttempt, name).toBe(2);
   }
 }, 60_000);
@@ -190,7 +194,9 @@ test("a completed operation without its document stays pending, sends no second 
 
   const rerun = await brain(saveArgs(note), { input: "Completed, not readable." });
   expect(outcome(rerun), rerun.stdout).toEqual([3, "pending"]);
-  expect(outcome(await brain(saveArgs({ ...note, attempt: 2 }), { input: "Completed, not readable." }))).toEqual([1, "conflict"]);
+  const second = await brain(saveArgs({ ...note, attempt: 2 }), { input: "Completed, not readable." });
+  expect(outcome(second), second.stdout).toEqual([3, "pending"]);
+  expect(second.json).toMatchObject({ operationId: first.operationId, attempt: 1 });
   expect(fixture.count("POST")).toBe(1);
 
   fixture.release();
@@ -216,6 +222,64 @@ test("a failed operation whose document is stored answers stored at once", async
   expect(fixture.count("POST")).toBe(1);
 }, 30_000);
 
+test("the state of the revision decides the answer, whatever attempt number the caller names", async () => {
+  const { fixture, workspace, root, brain } = await setup();
+  const { save } = await brainModule("brain-store.mjs");
+  const context = { directory: root, readEnv: workspace.readEnv, home: workspace.home, pollBudgetMs: 0 };
+  const text = "One revision, three attempt numbers.";
+  const ask = (attempt) => brain(saveArgs({ ...note, attempt }), { input: text });
+
+  fixture.switches.operations = "fail";
+  const first = await save(context, { ...note, text });
+  expect(first).toMatchObject({ status: "failed", attempt: 1, nextAttempt: 2 });
+  // Only attempt 1 exists, and it is dead: attempt 3 is not the next one.
+  const early = await ask(3);
+  expect(outcome(early), early.stdout).toEqual([1, "conflict"]);
+  expect(early.json.message).toContain("Run the save again with attempt 2");
+
+  // Attempt 1 failed, attempt 2 is in the queue, attempt 3 was never sent, and the document is readable.
+  fixture.switches.operations = "pending";
+  const second = await save(context, { ...note, text, attempt: 2 });
+  expect(second).toMatchObject({ status: "pending", id: first.id, attempt: 2 });
+  expect(await seedRecord(fixture, workspace, root, { ...note, text })).toBe(first.id);
+  const answers = async (exit, status, extra = {}) => {
+    for (const attempt of [1, 2, 3]) {
+      const answer = await ask(attempt);
+      expect(outcome(answer), `attempt ${attempt}: ${answer.stdout}`).toEqual([exit, status]);
+      expect(answer.json, `attempt ${attempt}`).toMatchObject({ id: first.id, operationId: second.operationId, attempt: 2, ...extra });
+    }
+  };
+  await answers(3, "pending");
+  fixture.release();
+  await answers(0, "stored", { alreadyStored: true });
+  expect(fixture.count("POST")).toBe(2);
+}, 60_000);
+
+test("other text at the ID of a revision is a conflict while its operation is still running", async () => {
+  const { fixture, workspace, bankId, root, brain } = await setup();
+  const { save } = await brainModule("brain-store.mjs");
+  const context = { directory: root, readEnv: workspace.readEnv, home: workspace.home };
+  const replace = (fields) => seedRecord(fixture, workspace, root, fields, { mutate: (document) => { document.text = "Text that nobody approved."; } });
+  fixture.switches.operations = "pending";
+
+  for (const status of ["pending", "processing"]) {
+    const fields = { ...note, topic: `replaced-${status}`, text: `Approved while ${status}.` };
+    const first = await save({ ...context, pollBudgetMs: 0 }, fields);
+    fixture.setOperationStatus(bankId, first.operationId, status);
+    expect(await replace(fields)).toBe(first.id);
+    const rerun = await brain(saveArgs(fields), { input: fields.text });
+    expect(outcome(rerun), `${status}: ${rerun.stdout}`).toEqual([1, "conflict"]);
+  }
+  expect(fixture.count("POST")).toBe(2);
+
+  // The save that sent the retain also reads the document while it waits.
+  const fields = { ...note, topic: "replaced-waiting", text: "Approved, then replaced." };
+  const waiting = save({ ...context, pollBudgetMs: 5000 }, fields).then((result) => result.status, (error) => error.code);
+  await fixture.waitFor(() => fixture.count("POST") === 3);
+  await replace(fields);
+  expect(await waiting).toBe("conflict");
+}, 60_000);
+
 test("the last allowed attempt fails without naming a next attempt", async () => {
   const { fixture, workspace, root, brain } = await setup();
   const { save } = await brainModule("brain-store.mjs");
@@ -226,14 +290,22 @@ test("the last allowed attempt fails without naming a next attempt", async () =>
     last = await save(context, { ...note, text: "Fails twenty times.", attempt });
     expect(last.status, `attempt ${attempt}`).toBe("failed");
     if (attempt < 20) expect(last.nextAttempt, `attempt ${attempt}`).toBe(attempt + 1);
+    // An earlier attempt number sends nothing, and names the attempt after the last failed one.
+    if (attempt === 2) {
+      expect(await save(context, { ...note, text: "Fails twenty times.", attempt: 1 }))
+        .toMatchObject({ status: "failed", operationId: last.operationId, attempt: 2, nextAttempt: 3 });
+    }
   }
   expect(Object.hasOwn(last, "nextAttempt")).toBe(false);
   expect(last.message).toContain("attempt limit");
   expect(last.message).toContain("Nothing was stored");
 
-  const rerun = await brain(saveArgs({ ...note, attempt: 20 }), { input: "Fails twenty times." });
-  expect(outcome(rerun)).toEqual([1, "failed"]);
-  expect(Object.hasOwn(rerun.json, "nextAttempt")).toBe(false);
+  for (const attempt of [3, 20]) {
+    const rerun = await brain(saveArgs({ ...note, attempt }), { input: "Fails twenty times." });
+    expect(outcome(rerun), `attempt ${attempt}`).toEqual([1, "failed"]);
+    expect(rerun.json, `attempt ${attempt}`).toMatchObject({ operationId: last.operationId, attempt: 20 });
+    expect(Object.hasOwn(rerun.json, "nextAttempt"), `attempt ${attempt}`).toBe(false);
+  }
   expect(outcome(await brain(saveArgs({ ...note, attempt: 21 }), { input: "Fails twenty times." }))).toEqual([1, "invalid"]);
   expect(fixture.count("POST")).toBe(20);
 }, 60_000);
@@ -255,10 +327,15 @@ test("rerunning a stored correction succeeds although its parent is no longer a 
   const posts = fixture.count("POST");
 
   const rerun = () => brain(saveArgs({ ...note, supersedes: [first.id] }), { input: "Version two." });
-  for (const result of [await rerun(), (fixture.forgetOperations(bankId), await rerun())]) {
-    expect(outcome(result), result.stdout).toEqual([0, "stored"]);
-    expect(result.json).toMatchObject({ id: second.id, operationId: second.operationId, alreadyStored: true });
-  }
+  const known = await rerun();
+  expect(outcome(known), known.stdout).toEqual([0, "stored"]);
+  expect(known.json).toMatchObject({ id: second.id, operationId: second.operationId, attempt: 1, alreadyStored: true });
+  // The server no longer keeps the operation, so the answer names none.
+  fixture.forgetOperations(bankId);
+  const forgotten = await rerun();
+  expect(outcome(forgotten), forgotten.stdout).toEqual([0, "stored"]);
+  expect(forgotten.json).toMatchObject({ id: second.id, alreadyStored: true });
+  expect(["operationId", "attempt"].filter((field) => Object.hasOwn(forgotten.json, field))).toEqual([]);
   expect(fixture.count("POST")).toBe(posts);
   // The same parent with another text is a new revision, and that one is stale.
   expect(outcome(await brain(saveArgs({ ...note, supersedes: [first.id] }), { input: "Version two, reworded." }))).toEqual([1, "conflict"]);
