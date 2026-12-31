@@ -1,8 +1,10 @@
 // An in-process stand-in for the four Hindsight routes Brainmaxxing uses. Its semantics were
 // probed on hindsight-api 1.1.0 and 1.3.1: a retain is asynchronous and replays by operation ID,
-// an operation ID is global to the server, a document exists only once its operation completes,
-// a bank exists only after its first retain, and a strict tag listing orders by creation time
-// with an exclusive end date.
+// an operation ID is global to the server, a bank exists only after its first retain, and a
+// strict tag listing orders by creation time with an exclusive end date.
+// One simplification: here a document appears when its operation completes. On both real
+// versions a document was readable while its operation was still pending. The `operations`
+// switch and setOperationStatus() arrange that state and every other one.
 // It imports nothing from bun:test, so a Node script can start it too.
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
