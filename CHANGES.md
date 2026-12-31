@@ -2,6 +2,12 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. A pull request adds a `changes/<slug>.md` fragment instead of editing it, and `bun tools/release.mjs fold` writes the fragments into the next entry. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 2.4.0 - Brainmaxxing project memory
+
+Enable [Brainmaxxing](README.md#brainmaxxing) to keep verified project decisions and gotchas in a Markdown vault. `/reflect` can propose notes, `/recall` reads relevant notes, `/ruminate` reviews scoped session history, and `/meditate` audits the vault. `/brain-plan` and `/brain-review` use the vault to plan or review work. Poteto mode consults the vault once the project enables it.
+
+Declare the Pstack server entry as an ES module so the packaged OpenCode 2 plugin loads without module format detection.
+
 ## 2.3.0 - The empirical-research skill, and a visible version
 
 The new [`/empirical-research`](plugins/pstack/skills/empirical-research/SKILL.md) skill decides whether a proposal, such as a feature, a dependency, or an architecture change, is worth doing. It takes its criteria from the project's own principles and goals, runs the cheapest check that could rule the proposal out, and then tries to reverse its first verdict. It answers adopt, adapt, reject, or escalate, and a verdict gives the agent no permission to start the work. `poteto-mode` sends it a question of whether to build or adopt something. Dan McAteer wrote the skill in [DannyMac180/skills](https://github.com/DannyMac180/skills), and [its MIT license](LICENSE-dannymac180-skills) ships with the plugin.
