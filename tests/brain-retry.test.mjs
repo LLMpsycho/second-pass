@@ -333,8 +333,14 @@ test("the last allowed attempt fails without naming a next attempt", async () =>
 
 test("a second attempt without a failed first attempt is a conflict", async () => {
   const { fixture, brain } = await setup();
-  const early = await brain(saveArgs({ ...note, attempt: 2 }), { input: "No first attempt." });
-  expect(outcome(early)).toEqual([1, "conflict"]);
+  for (const attempt of [2, 3]) {
+    const early = await brain(saveArgs({ ...note, attempt }), { input: "No first attempt." });
+    expect(outcome(early), `attempt ${attempt}`).toEqual([1, "conflict"]);
+    expect(early.json.message, `attempt ${attempt}`).toContain("Run the save again with attempt 1");
+  }
+  // The search for the last attempt stops at the first one that the server does not know: each
+  // of the two saves asked one question.
+  expect(fixture.count("GET", /\/operations\//)).toBe(2);
   const bad = await brain(saveArgs({ ...note, attempt: 0 }), { input: "No first attempt." });
   expect(outcome(bad)).toEqual([1, "invalid"]);
   expect(fixture.count("POST")).toBe(0);
