@@ -322,3 +322,30 @@ test("an interrupted traversal is reported as incomplete and refuses a correctio
   fixture.switches.estimate = false;
   expect(outcome(await correct())).toEqual([0, "stored"]);
 }, 120_000);
+
+test("a text search reports whether the server returned every match", async () => {
+  const { fixture, brain } = await setup();
+  await stored(brain, { ...note, topic: "search-one" }, "First body with the word needle.");
+  await stored(brain, { ...note, topic: "search-two" }, "Second body with the word needle.");
+  const search = async (query) => (await brain(["list", "--query", query])).json;
+
+  expect(await search("needle")).toMatchObject({ complete: true, search: { query: "needle", textSearchComplete: true } });
+  // Every match here is a match in the document ID. Such a document counts as received.
+  const byId = await search("pstack.brain.v1");
+  expect(byId.topics).toEqual([]);
+  expect(byId.search.textSearchComplete).toBe(true);
+
+  const faults = [
+    ["an empty page while the total says 2", () => ({ items: [], total: 2 })],
+    ["a total larger than the documents returned", () => ({ total: 3 })],
+    ["an estimated total", () => ({ total_is_estimate: true })],
+    ["a dropped connection", () => "drop"],
+  ];
+  for (const [name, fault] of faults) {
+    fixture.onList = ({ query }) => (query.has("q") ? fault() : undefined);
+    const listing = await search("needle");
+    expect(listing.status, name).toBe("ok");
+    expect(listing.complete, name).toBe(true);
+    expect(listing.search.textSearchComplete, name).toBe(false);
+  }
+}, 60_000);

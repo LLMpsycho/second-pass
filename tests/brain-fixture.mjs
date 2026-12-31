@@ -41,7 +41,8 @@ export async function startFixture() {
     requests,
     switches,
     // Runs before each listing is served, with { bank, offset, query }. It may change the stored
-    // documents (seed, remove) and may return "drop" to destroy the socket instead of answering.
+    // documents (seed, remove). It may return "drop" to destroy the socket instead of answering,
+    // or { items, total } to replace either field of the answer.
     onList: undefined,
     seed(bankId, { id, text, tags, metadata = null, createdAt }) {
       return store(bank(bankId), { id, text, tags, metadata, createdAt });
@@ -167,7 +168,8 @@ export async function startFixture() {
 
   function list(bankId, query) {
     const offset = Number(query.get("offset") ?? 0);
-    if (fixture.onList?.({ bank: bankId, offset, query }) === "drop") return "drop";
+    const fault = fixture.onList?.({ bank: bankId, offset, query });
+    if (fault === "drop") return "drop";
     const entry = banks.get(bankId);
     if (!entry) return { status: 404, body: { detail: `Bank '${bankId}' not found` } };
     if (query.get("tags_match") !== "all_strict" || query.get("time_field") !== "created_at") {
@@ -203,6 +205,7 @@ export async function startFixture() {
         limit,
         offset,
         total_is_estimate: switches.estimate,
+        ...fault,
       },
     };
   }
