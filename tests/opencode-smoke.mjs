@@ -19,6 +19,8 @@ import { fileURLToPath } from "node:url";
 import { openBrain } from "./opencode-smoke-brain.mjs";
 
 const PROMPT = "Say DONE.";
+// The first words of the routing mandate that the session hook adds to the system message.
+const MANDATE = "You have pstack.";
 const RESEARCH_SKILL = "pstack-empirical-research";
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const packageDir = resolve(process.env.PSTACK_PACKAGE_DIR || repoRoot);
@@ -44,7 +46,7 @@ const expectedAgentIds = readdirSync(join(sourcePlugin, "agents"))
   })
   .sort();
 
-function sseReply(toolCall, callId) {
+function sseReply(toolCall, callId, reply) {
   const chunk = (delta, finish = null) => ({
     id: "probe",
     object: "chat.completion.chunk",
@@ -65,7 +67,7 @@ function sseReply(toolCall, callId) {
       }),
       chunk({}, "tool_calls"),
     ]
-    : [chunk({ role: "assistant", content: "DONE" }), chunk({}, "stop")];
+    : [chunk({ role: "assistant", content: reply }), chunk({}, "stop")];
   return response
     .map((event) => `data: ${JSON.stringify(event)}\n\n`)
     .join("") + "data: [DONE]\n\n";
@@ -177,8 +179,9 @@ function runCommand(label, argv, { timeoutMs = 60_000, cwd = work } = {}) {
 
 let activeLabel = "requests";
 // The tool calls the stub model makes in the current run, in order. It makes the next one each
-// time a request offers tools, and answers DONE when none is left.
+// time a request offers tools, and answers with `plannedReply` when none is left.
 let plannedCalls = [];
+let plannedReply = "DONE";
 const requests = [];
 const server = createServer((req, res) => {
   let data = "";
@@ -200,27 +203,31 @@ const server = createServer((req, res) => {
     const made = (body?.messages ?? []).filter((message) => message.role === "tool").length;
     const toolCall = (body?.tools?.length ?? 0) > 0 ? plannedCalls[made] : undefined;
     res.writeHead(200, { "Content-Type": "text/event-stream" });
-    res.end(sseReply(toolCall, `probe-call-${made}`));
+    res.end(sseReply(toolCall, `probe-call-${made}`, plannedReply));
   });
 });
 
 const runArgs = [bin, "run", "--standalone", "--auto", "--model", "probe/probe", PROMPT];
 
-// One `opencode run` in `cwd` whose stub model makes `calls` in order and then says DONE. Returns
-// the names of the tools the model was offered and the text of each tool result it received.
-async function modelTurn(label, cwd, calls) {
+// One `opencode run` in `cwd` whose stub model makes `calls` in order and then answers `reply`.
+// Returns the names of the tools the model was offered, the text of each tool result it received,
+// and whether the system message held the routing mandate.
+async function modelTurn(label, cwd, calls, reply = "DONE") {
   requests.length = 0;
   activeLabel = label;
   plannedCalls = calls;
+  plannedReply = reply;
   const run = await runCommand(label, runArgs, { cwd });
   plannedCalls = [];
+  plannedReply = "DONE";
   assert.equal(run.code, 0, `${label} run failed (exit ${run.code}):\n${run.stdout}\n${run.stderr}`);
-  assert.ok(run.stdout.includes("DONE"), `${label} run did not print stub reply DONE:\n${run.stdout}`);
+  assert.ok(run.stdout.includes(reply), `${label} run did not print the stub reply ${JSON.stringify(reply)}:\n${run.stdout}`);
   const last = requests.findLast((body) => (body.tools?.length ?? 0) > 0);
   assert.ok(last, `${label}: no tool-bearing completion request among ${requests.length} requests`);
   return {
     offered: last.tools.map((tool) => (tool.function ?? tool).name),
     results: last.messages.filter((message) => message.role === "tool").map((message) => messageText(message.content)),
+    routed: systemText(last).includes(MANDATE),
   };
 }
 
@@ -270,7 +277,7 @@ try {
   assert.ok(run1.stdout.includes("DONE"), `enabled run did not print stub reply DONE:\n${run1.stdout}`);
   const req1 = completionRequest(requests, PROMPT);
   const { sys: sys1, subagent } = assertCatalog(req1, "enabled");
-  assert.ok(sys1.includes("You have pstack."), "routing mandate missing from enabled system message");
+  assert.ok(sys1.includes(MANDATE), "routing mandate missing from enabled system message");
   assert.ok(sys1.includes("references/opencode-tools.md"), "mapping pointer missing from enabled system message");
 
   // 3. subagent tool schema matches opencode-tools.md's documented contract.
@@ -323,16 +330,19 @@ try {
   assert.ok(run2.stdout.includes("DONE"), `hook-off run did not print stub reply DONE:\n${run2.stdout}`);
   const req2 = completionRequest(requests, PROMPT);
   const { sys: sys2 } = assertCatalog(req2, "hook-off");
-  assert.ok(!sys2.includes("You have pstack."), "routing mandate leaked when session hook: off is set");
+  assert.ok(!sys2.includes(MANDATE), "routing mandate leaked when session hook: off is set");
   const skillLoaded = requests.some((request) => request.messages?.some(
     (message) => message.role === "tool" && messageText(message.content).includes("# Empirical research"),
   ));
   assert.ok(skillLoaded, "skill tool did not return the empirical-research instructions");
   console.log("PASS: local index, models list, and explicit empirical-research invocation with routing off verified");
 
-  // Brain: the native tools save, read, correct and refuse, against a Hindsight server on loopback.
-  await brain.stage({ packageDir, root, work, env, evidence, runCommand, modelTurn });
-  console.log("PASS: the brain tools saved, read, corrected and refused through OpenCode, and no brain/ directory exists");
+  // Brain: the native tools against a Hindsight server on loopback, with routing on as in a normal
+  // session. The stage returns one sentence for each thing it proved or had to skip.
+  writeFileSync(modelSheet, "");
+  const { proved, skipped } = await brain.stage({ packageDir, root, work, env, evidence, runCommand, modelTurn });
+  for (const claim of proved) console.log(`PASS: brain: ${claim}`);
+  for (const claim of skipped) console.log(`SKIP: brain: ${claim}`);
 
   // A project can turn off the whole plugin with the documented ID switch.
   requests.length = 0;
@@ -343,7 +353,7 @@ try {
   assert.equal(run3.code, 0, `plugin-off run failed (exit ${run3.code}):\n${run3.stdout}\n${run3.stderr}`);
   const req3 = completionRequest(requests, PROMPT);
   const sys3 = systemText(req3);
-  assert.ok(!sys3.includes("You have pstack."), "routing mandate leaked when -pstack is set");
+  assert.ok(!sys3.includes(MANDATE), "routing mandate leaked when -pstack is set");
   assert.deepEqual(expectedSkillIds.filter((id) => sys3.includes(`<id>${id}</id>`)), [], "bundled skills remained after -pstack");
   const agentList = findTool(req3, "subagent")?.description ?? "";
   assert.deepEqual(expectedAgentIds.filter((id) => agentList.includes(`- ${id}:`)), [], "bundled agents remained after -pstack");
