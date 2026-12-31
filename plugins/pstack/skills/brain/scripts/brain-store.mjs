@@ -267,12 +267,13 @@ export async function save(context, { kind, topic, title, text, sources = [], su
         message: `Hindsight did not store the revision, and the attempt limit of ${MAX_ATTEMPT} is reached. Nothing was stored.`,
       }),
   };
-  // True when the exact revision is stored. Throws `conflict` when other data sits at its ID.
-  const readBack = async () => {
-    const document = await client.document(revision.id);
-    if (document !== null) recordFromDocument(scope, connection.bankId, revision.id, document);
-    return document !== null;
+  // True when the document is the exact revision. Throws `conflict` when it holds other data.
+  const exact = (document) => {
+    if (document === null) return false;
+    recordFromDocument(scope, connection.bankId, revision.id, document);
+    return true;
   };
+  const readBack = async () => exact(await client.document(revision.id));
 
   // The state of the revision decides, and the attempt number of the caller only says whether
   // this run may send. So the answer is the same for every attempt number, and an exact revision
@@ -297,16 +298,20 @@ export async function save(context, { kind, topic, title, text, sources = [], su
   // The server may have applied a retain whose acknowledgement was lost. The same command derives
   // the same IDs, so the rerun finds out.
   if (sent === "lost") return waiting(attempt);
-  // A status that cannot be read says nothing, so that step of the wait counts as running.
+  // One step of the wait. The retain is acknowledged by now, so a step that cannot read the
+  // status or the document learns nothing and counts as running: `unavailable` would say that
+  // nothing happened. What the document holds is still judged, outside this catch.
   const observe = async () => {
     let status;
+    let document;
     try {
       status = await client.operation(operationOf(attempt));
+      document = await client.document(revision.id);
     } catch (error) {
       if (error.code !== "unavailable") throw error;
       return "running";
     }
-    return stateOf(status, await readBack());
+    return stateOf(status, exact(document));
   };
   const settled = await poll(observe, { signal: context.signal, budgetMs: context.pollBudgetMs ?? POLL_BUDGET_MS });
   return result[settled](attempt, false);
