@@ -27,6 +27,15 @@ async function stored(brain, topic, text) {
   return result.json.id;
 }
 
+// Every command of the CLI, run in a directory that must get no scope.
+async function expectDenied(workspace, directory, name) {
+  const forged = workspace.brainIn(directory);
+  for (const command of [["status"], ["list"], ["enable"], ["disable"]]) {
+    expect(outcome(await forged(command)), `${name}: ${command}`).toEqual([1, "denied"]);
+  }
+  expect(outcome(await forged(saveArgs({ topic: "forged", title: "Forged" }), { input: "Body." })), name).toEqual([1, "denied"]);
+}
+
 test("before enable, status reports disabled without a request, and list and save refuse", async () => {
   const { fixture, workspace } = await setup();
   const { root, brain } = workspace.checkout({ origin: ORIGIN });
@@ -142,17 +151,43 @@ test("a directory that forges a link to an enabled checkout gets none of its sco
   for (const [name, forge] of forgeries) {
     const directory = scratch("pstack-brain-forged-");
     forge(directory);
-    const forged = workspace.brainIn(directory);
-    for (const command of [["status"], ["list"], ["enable"], ["disable"]]) {
-      expect(outcome(await forged(command)), `${name}: ${command}`).toEqual([1, "denied"]);
-    }
-    expect(outcome(await forged(saveArgs({ topic: "forged", title: "Forged" }), { input: "Body." })), name).toEqual([1, "denied"]);
+    await expectDenied(workspace, directory, name);
   }
   expect(fixture.requests).toEqual([]);
 
   // The checkout is still enabled, and its registered worktree still shares its scope.
   expect((await brain(["status"])).json).toMatchObject({ status: "ok", enabled: true });
   expect((await workspace.brainIn(linked)(["status"])).json).toMatchObject({ status: "ok", enabled: true });
+}, 60_000);
+
+test("a directory outside the checkout gets no scope when Git reports the checkout as its top level", async () => {
+  const { fixture, workspace } = await setup();
+  const { root, brain } = workspace.checkout({ origin: ORIGIN });
+  git(root, workspace.env, "commit", "-q", "--allow-empty", "-m", "initial");
+  await enable(brain);
+  const gitDir = join(root, ".git");
+  const config = (...args) => git(root, workspace.env, "config", ...args);
+
+  // core.worktree in the configuration of the repository: Git then reports the checkout as the
+  // top level of every directory that points at the repository.
+  config("core.worktree", root);
+  const pointing = scratch("pstack-brain-forged-");
+  writeFileSync(join(pointing, ".git"), `gitdir: ${gitDir}\n`);
+  await expectDenied(workspace, pointing, "core.worktree in the repository");
+  expect((await brain(["status"])).json).toMatchObject({ status: "ok", enabled: true });
+  config("--unset", "core.worktree");
+
+  // core.worktree in a forged Git directory: a repository with per-worktree configuration reads it.
+  config("extensions.worktreeConfig", "true");
+  const own = scratch("pstack-brain-forged-");
+  mkdirSync(join(own, ".git"));
+  writeFileSync(join(own, ".git", "commondir"), `${gitDir}\n`);
+  copyFileSync(join(gitDir, "HEAD"), join(own, ".git", "HEAD"));
+  writeFileSync(join(own, ".git", "config.worktree"), `[core]\n\tworktree = ${root}\n`);
+  await expectDenied(workspace, own, "core.worktree in a forged Git directory");
+
+  expect(fixture.requests).toEqual([]);
+  expect((await brain(["status"])).json).toMatchObject({ status: "ok", enabled: true });
 }, 60_000);
 
 test("a directory inside .git is unavailable, and a subdirectory of the checkout works", async () => {
