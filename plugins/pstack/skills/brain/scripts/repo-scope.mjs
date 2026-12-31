@@ -46,6 +46,8 @@ function git(cwd, readEnv, args) {
 //
 // The directory itself is not trusted: a `.git` entry in it can name the common directory of any
 // repository. The common directory is trusted, so it decides which working trees belong to it.
+// The directory must also lie inside the working tree that Git reports: with `core.worktree` set,
+// Git reports a registered working tree for a directory that is somewhere else.
 function locate(directory, readEnv) {
   let real;
   try {
@@ -68,7 +70,7 @@ function locate(directory, readEnv) {
   if (listed === undefined) {
     throw unavailable("Git could not list the worktrees of this repository. Brain needs Git 2.36 or later.");
   }
-  if (!registeredWorktrees(listed).includes(worktree)) {
+  if (!registeredWorktrees(listed).includes(worktree) || !isInside(worktree, real)) {
     throw denied("This directory is not the main checkout or a registered linked worktree of its repository.");
   }
   return { commonDir, root, worktree };
