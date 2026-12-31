@@ -18,6 +18,8 @@ export async function startFixture() {
     // "complete": an operation finishes as soon as it is accepted. "pending": it waits for
     // release(). "fail": it ends as failed and stores nothing.
     operations: "complete",
+    // The error_message of an operation that ends as failed.
+    failure: "fixture: the retain failed",
     // Apply the retain, then destroy the socket before the acknowledgement is written.
     loseAcknowledgement: false,
     // Answer every request with this HTTP status. The body repeats the Authorization header,
@@ -139,7 +141,7 @@ export async function startFixture() {
       const operation = { id: body.operation_id, item, status: "pending", error: null };
       entry.operations.set(operation.id, operation);
       if (switches.operations === "complete") complete(entry, operation);
-      if (switches.operations === "fail") Object.assign(operation, { status: "failed", error: "fixture: the retain failed" });
+      if (switches.operations === "fail") Object.assign(operation, { status: "failed", error: switches.failure });
     }
     if (switches.loseAcknowledgement) return "drop";
     return { status: 200, body: { success: true, bank_id: bankId, items_count: 1, async: true, operation_id: body.operation_id } };

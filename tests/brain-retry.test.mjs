@@ -99,6 +99,22 @@ test("a failed operation reports the next attempt, and that attempt stores the r
   expect(fixture.operations(bankId).map((operation) => operation.status)).toEqual(["failed", "completed"]);
 }, 30_000);
 
+test("the error text of a failed operation never reaches the output", async () => {
+  const { fixture, workspace, brain } = await setup();
+  const token = "secret-token-value";
+  workspace.configure({ apiToken: token });
+  fixture.switches.operations = "fail";
+  // The token starts before character 200 and ends after it, where a cut would keep a part of it.
+  fixture.switches.failure = `SERVER-TEXT-MARKER ${"x".repeat(170)} ${token} and the text after it`;
+  const failed = await brain(saveArgs(note), { input: "Fails on the server." });
+  expect(outcome(failed), failed.stdout + failed.stderr).toEqual([1, "failed"]);
+  expect(failed.json).toMatchObject({ attempt: 1, nextAttempt: 2 });
+  expect(typeof failed.json.operationId).toBe("string");
+  for (const leaked of ["SERVER-TEXT-MARKER", "xxxx", token, token.slice(0, 8), "the text after it"]) {
+    expect(failed.stdout + failed.stderr, leaked).not.toContain(leaked);
+  }
+}, 30_000);
+
 test("a second attempt without a failed first attempt is a conflict", async () => {
   const { fixture, brain } = await setup();
   const early = await brain(saveArgs({ ...note, attempt: 2 }), { input: "No first attempt." });
