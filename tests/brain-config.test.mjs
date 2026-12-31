@@ -42,6 +42,7 @@ const refused = [
   ["a path to bank map", { mapPathToBank: { "/srv/app": "other-bank-value" } }],
   ["an opt-in only policy", { optInOnly: true }],
   ["a flag that is not a boolean", { disabled: "no" }],
+  ["a token that is not a string", { apiToken: 12345 }],
   ["custom headers", { apiHeaders: { "x-api-key": "header-secret-value" } }],
   ["an API URL with credentials", { apiUrl: "http://user:url-secret-value@127.0.0.1:9" }],
   ["an API URL that is not HTTP", { apiUrl: "file:///etc/passwd" }],

@@ -1,7 +1,8 @@
 // An in-process stand-in for the four Hindsight routes Brainmaxxing uses. Its semantics were
 // probed on hindsight-api 1.1.0 and 1.3.1: a retain is asynchronous and replays by operation ID,
-// a document exists only once its operation completes, a bank exists only after its first
-// retain, and a strict tag listing orders by creation time with an exclusive end date.
+// an operation ID is global to the server, a document exists only once its operation completes,
+// a bank exists only after its first retain, and a strict tag listing orders by creation time
+// with an exclusive end date.
 // It imports nothing from bun:test, so a Node script can start it too.
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
@@ -11,6 +12,7 @@ const ROUTE = /^\/v1\/default\/banks\/([^/]+)\/(memories|documents|operations)(?
 
 export async function startFixture() {
   const banks = new Map();
+  const operationOwners = new Map();
   const requests = [];
   const switches = {
     // "complete": an operation finishes as soon as it is accepted. "pending": it waits for
@@ -52,6 +54,10 @@ export async function startFixture() {
     },
     operations(bankId) {
       return [...(banks.get(bankId)?.operations.values() ?? [])].map(({ id, status }) => ({ id, status }));
+    },
+    // A server may prune finished operations. Their documents stay.
+    forgetOperations(bankId) {
+      banks.get(bankId)?.operations.clear();
     },
     count(method, pattern = /./) {
       return requests.filter((request) => request.method === method && pattern.test(request.path)).length;
@@ -123,6 +129,10 @@ export async function startFixture() {
       typeof item.content !== "string" || typeof item.document_id !== "string" || !stringMetadata) {
       return { status: 422, body: { detail: "fixture: unsupported retain body" } };
     }
+    // An operation ID is global to the server: another bank cannot reuse it.
+    const owner = operationOwners.get(body.operation_id) ?? bankId;
+    if (owner !== bankId) return { status: 409, body: { detail: `operation_id ${body.operation_id} is already in use` } };
+    operationOwners.set(body.operation_id, bankId);
     const entry = bank(bankId);
     // A replay returns the first operation. The payload is not compared, as on the real server.
     if (!entry.operations.has(body.operation_id)) {

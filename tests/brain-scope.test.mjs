@@ -1,6 +1,6 @@
 // Enablement and project scope: which checkout may read and write which records.
 import { expect, onTestFinished, test } from "bun:test";
-import { existsSync, readFileSync, renameSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { startFixture } from "./brain-fixture.mjs";
 import { createWorkspace, git, ORIGIN, saveArgs, TAGS } from "./brain-harness.mjs";
@@ -106,6 +106,11 @@ test("a linked worktree inherits the binding of the main checkout", async () => 
   expect((await inLinked(["status"])).json).toMatchObject({ status: "ok", enabled: true, repo: "github.com/acme/widgets" });
   const id = await stored(inLinked, "worktree", "Written in the linked worktree.");
   expect((await brain(["get", id, "--text"])).stdout).toBe("Written in the linked worktree.");
+
+  // The linked worktree is workspace content too: it supplies neither settings nor a connection.
+  expect(outcome(await inLinked(["list"], { env: { XDG_CONFIG_HOME: join(linked, ".config") } }))).toEqual([1, "denied"]);
+  copyFileSync(workspace.env.HINDSIGHT_CONFIG, join(linked, "hindsight.json"));
+  expect(outcome(await inLinked(["list"], { env: { HINDSIGHT_CONFIG: join(linked, "hindsight.json") } }))).toEqual([1, "denied"]);
 }, 30_000);
 
 test("changing origin after enabling is denied", async () => {

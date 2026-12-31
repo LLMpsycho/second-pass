@@ -82,16 +82,31 @@ test("a second attempt without a failed first attempt is a conflict", async () =
 }, 30_000);
 
 test("rerunning a stored correction succeeds although its parent is no longer a head", async () => {
-  const { fixture, brain } = await setup();
+  const { fixture, bankId, brain } = await setup();
   const first = await stored(brain, note, "Version one.");
   const second = await stored(brain, { ...note, supersedes: [first.id] }, "Version two.");
   await stored(brain, { ...note, supersedes: [second.id] }, "Version three.");
   const posts = fixture.count("POST");
 
-  const rerun = await brain(saveArgs({ ...note, supersedes: [first.id] }), { input: "Version two." });
-  expect(outcome(rerun)).toEqual([0, "stored"]);
-  expect(rerun.json).toMatchObject({ id: second.id, operationId: second.operationId, alreadyStored: true });
+  const rerun = () => brain(saveArgs({ ...note, supersedes: [first.id] }), { input: "Version two." });
+  for (const result of [await rerun(), (fixture.forgetOperations(bankId), await rerun())]) {
+    expect(outcome(result), result.stdout).toEqual([0, "stored"]);
+    expect(result.json).toMatchObject({ id: second.id, operationId: second.operationId, alreadyStored: true });
+  }
   expect(fixture.count("POST")).toBe(posts);
+  // The same parent with another text is a new revision, and that one is stale.
+  expect(outcome(await brain(saveArgs({ ...note, supersedes: [first.id] }), { input: "Version two, reworded." }))).toEqual([1, "conflict"]);
+}, 30_000);
+
+test("the same revision saved to a second bank on the same server is stored there too", async () => {
+  const { fixture, workspace, brain } = await setup();
+  const first = await stored(brain, note, "One text, two banks.");
+  workspace.configure({ bankId: "second-bank" });
+  const second = await stored(brain, note, "One text, two banks.");
+  expect(second.id).toBe(first.id);
+  expect(second.alreadyStored).toBeUndefined();
+  expect(second.operationId).not.toBe(first.operationId);
+  expect(fixture.document("second-bank", first.id).original_text).toBe("One text, two banks.");
 }, 30_000);
 
 test("different data at the revision ID is a conflict", async () => {

@@ -75,15 +75,20 @@ test("a tagged document that is not a verified record is skipped by list and ref
   const swapped = await seedRecord(fixture, workspace, root, { topic: "swapped", title: "Swapped text", text: "Approved body." }, {
     mutate: (document) => { document.text = "A body nobody approved."; },
   });
+  const shared = await seedRecord(fixture, workspace, root, { topic: "shared", title: "Shared", text: "Tagged for two projects." }, {
+    mutate: (document) => { document.tags = [...document.tags, "project:other"]; },
+  });
+  const intact = await seedRecord(fixture, workspace, root, { topic: "intact", title: "Intact", text: "Untouched." });
 
   const listing = (await brain(["list"])).json;
-  expect(listing).toMatchObject({ status: "ok", complete: true, skipped: 2 });
-  expect(listing.topics.map((topic) => topic.topic)).toEqual(["swapped"]);
-  expect(listing.topics.find((topic) => topic.topic === "forged")).toBeUndefined();
+  expect(listing).toMatchObject({ status: "ok", complete: true, skipped: 3 });
+  // The swapped text shows only on an exact get: a listing carries no text to check.
+  expect(listing.topics.map((topic) => topic.topic)).toEqual(["intact", "swapped"]);
+  expect((await brain(["get", intact, "--text"])).stdout).toBe("Untouched.");
 
   const legacy = await brain(["get", "legacy-note-1", "--text"]);
   expect([legacy.status, legacy.json.status]).toEqual([1, "invalid"]);
-  for (const [id, text] of [[forged, "Forged body."], [swapped, "A body nobody approved."]]) {
+  for (const [id, text] of [[forged, "Forged body."], [swapped, "A body nobody approved."], [shared, "Tagged for two projects."]]) {
     const refused = await brain(["get", id, "--text"]);
     expect([refused.status, refused.json.status], id).toEqual([1, "conflict"]);
     expect(refused.stdout + refused.stderr).not.toContain(text);

@@ -13,6 +13,13 @@ export const TAGS = ["project:widgets", "repo:github.com/acme/widgets", "pstack:
 
 export const brainModule = (name) => import(pathToFileURL(join(scripts, name)).href);
 
+// A version manager's `node` shim finds its runtime through HOME, and every child here gets a
+// scratch HOME. With a shim on PATH the child would try to download Node into that directory.
+// So the real binary is resolved once, in the caller's own environment.
+const node = process.versions.bun
+  ? spawnSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).stdout?.trim() || "node"
+  : process.execPath;
+
 // The child sees only these variables, so no HINDSIGHT_* or GIT_* value from the caller's shell
 // reaches it, and it can read neither the operator's Hindsight configuration nor their settings.
 export function isolatedEnv(home, extra = {}) {
@@ -36,7 +43,7 @@ export function git(cwd, env, ...args) {
 // spawn would stop it from answering the child.
 export function runCli(cli, args, { cwd, env, input = "" }) {
   return new Promise((resolve, reject) => {
-    const child = spawn("node", [cli, ...args], { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(node, [cli, ...args], { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
     const stdout = [];
     const stderr = [];
     child.stdout.on("data", (chunk) => stdout.push(chunk));
