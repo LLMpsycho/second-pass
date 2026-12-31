@@ -1,5 +1,6 @@
 // The use cases of the brain store: status, list, get and save. Each takes one context
-// { directory, env, home, fetch, signal, remote } plus its own input, and throws BrainError.
+// { directory, readEnv, home, fetch, signal, remote } plus its own input, and throws BrainError.
+// `readEnv(name)` returns one environment variable. No module here takes the whole environment.
 import { setTimeout as sleep } from "node:timers/promises";
 import { conflict, denied, invalid, unavailable } from "./brain-error.mjs";
 import { createClient, matchedText } from "./hindsight-client.mjs";
@@ -17,7 +18,7 @@ const POLL_BUDGET_MS = 20_000;
 function open(context) {
   if (context.remote) throw denied("Brain does not run in a remote workspace, because its checkout cannot be verified.");
   const scope = resolveScope(context);
-  const connection = resolveConnection({ env: context.env, home: context.home, checkoutRoot: scope.root, worktree: scope.worktree });
+  const connection = resolveConnection({ readEnv: context.readEnv, home: context.home, checkoutRoot: scope.root, worktree: scope.worktree });
   return { scope, connection, client: createClient(connection, { fetch: context.fetch, signal: context.signal }) };
 }
 
@@ -175,9 +176,9 @@ async function checkLineage(session, revision) {
   if (!walk.complete) {
     throw conflict(`The records of this project could not be listed completely (${walk.reason}), so the current revision cannot be verified. Nothing was saved.`);
   }
-  const key = topicKey(revision);
-  const topic = lineage(walk.records, walk.unverifiable).find((entry) => topicKey(entry) === key);
-  if (walk.unverifiable.has(key) || topic?.lineage === "incomplete") {
+  const ownTopic = topicKey(revision);
+  const topic = lineage(walk.records, walk.unverifiable).find((entry) => topicKey(entry) === ownTopic);
+  if (walk.unverifiable.has(ownTopic) || topic?.lineage === "incomplete") {
     throw conflict("The lineage of this topic cannot be verified: a document in it fails verification or names a missing parent. Nothing was saved.");
   }
   const heads = (topic?.heads ?? []).map((head) => head.id).sort();

@@ -1,6 +1,6 @@
 // Resolves the static self-hosted Hindsight connection from the operator's configuration.
 // Anything that could change the bank, the access or the credential, and that this module cannot
-// resolve, is `denied`. No message names a value, only a key.
+// resolve, is `denied`. A message names a setting, never its value.
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { denied, unavailable } from "./brain-error.mjs";
@@ -24,8 +24,8 @@ const FLAGS = {
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 const isBlank = (value) => typeof value !== "string" || value.trim() === "";
 
-function readConfig({ env, home, checkoutRoot, worktree }) {
-  const named = env.HINDSIGHT_CONFIG;
+function readConfig({ readEnv, home, checkoutRoot, worktree }) {
+  const named = readEnv("HINDSIGHT_CONFIG");
   if (!isBlank(named) && !isAbsolute(named)) throw denied("HINDSIGHT_CONFIG must be an absolute path.");
   const path = isBlank(named) ? join(home, ".hindsight", "coding-agent.json") : named;
   let real;
@@ -52,13 +52,13 @@ function readConfig({ env, home, checkoutRoot, worktree }) {
   return config;
 }
 
-function flag(config, env, key) {
-  const fileValue = config[key];
+function flag(config, readEnv, setting) {
+  const fileValue = config[setting];
   if (fileValue !== undefined && fileValue !== null) {
-    if (typeof fileValue !== "boolean") throw denied(`The Hindsight setting ${key} must be true or false.`);
+    if (typeof fileValue !== "boolean") throw denied(`The Hindsight setting ${setting} must be true or false.`);
     return fileValue;
   }
-  const raw = env[FLAGS[key]];
+  const raw = readEnv(FLAGS[setting]);
   return isBlank(raw) ? undefined : ["1", "true", "yes", "on"].includes(raw.trim().toLowerCase());
 }
 
@@ -77,11 +77,11 @@ function apiUrl(value) {
 }
 
 function refuseOverrides(config) {
-  for (const key of ["mapPathToBank", "apiHeaders", "apiHeadersCommand"]) {
-    const value = config[key];
+  for (const setting of ["mapPathToBank", "apiHeaders", "apiHeadersCommand"]) {
+    const value = config[setting];
     const empty = value === undefined || value === null || value === "" ||
       (typeof value === "object" && Object.keys(value).length === 0);
-    if (!empty) throw denied(`The Hindsight setting ${key} is not supported by Brain. Remove it to use Brain with this configuration.`);
+    if (!empty) throw denied(`The Hindsight setting ${setting} is not supported by Brain. Remove it to use Brain with this configuration.`);
   }
   for (const section of OVERRIDE_SECTIONS) {
     const entries = config[section];
@@ -89,34 +89,35 @@ function refuseOverrides(config) {
     if (!isObject(entries)) throw denied(`The Hindsight section ${section} must be an object.`);
     for (const entry of Object.values(entries)) {
       if (!isObject(entry)) throw denied(`Each entry of the Hindsight section ${section} must be an object.`);
-      const key = Object.keys(entry).find((name) => SENSITIVE_KEYS.has(name));
-      if (key) throw denied(`The Hindsight section ${section} overrides ${key}. Brain cannot resolve that override.`);
+      const overridden = Object.keys(entry).find((name) => SENSITIVE_KEYS.has(name));
+      if (overridden) throw denied(`The Hindsight section ${section} overrides ${overridden}. Brain cannot resolve that override.`);
     }
   }
 }
 
-function token(config, env) {
+function token(config, readEnv) {
   for (const setting of ["apiToken", "apiTokenEnv"]) {
     if (config[setting] !== undefined && config[setting] !== null && typeof config[setting] !== "string") {
       throw denied(`The Hindsight setting ${setting} must be a string.`);
     }
   }
   if (!isBlank(config.apiToken)) return config.apiToken;
-  const named = isBlank(config.apiTokenEnv) ? undefined : env[config.apiTokenEnv];
+  const named = isBlank(config.apiTokenEnv) ? undefined : readEnv(config.apiTokenEnv);
   if (!isBlank(named)) return named;
-  return isBlank(env.HINDSIGHT_API_TOKEN) ? undefined : env.HINDSIGHT_API_TOKEN;
+  const fallback = readEnv("HINDSIGHT_API_TOKEN");
+  return isBlank(fallback) ? undefined : fallback;
 }
 
-export function resolveConnection({ env, home, checkoutRoot, worktree }) {
-  const config = readConfig({ env, home, checkoutRoot, worktree });
+export function resolveConnection({ readEnv, home, checkoutRoot, worktree }) {
+  const config = readConfig({ readEnv, home, checkoutRoot, worktree });
   if (config.serverMode !== "self-hosted") throw denied('Brain supports only the Hindsight setting serverMode "self-hosted".');
   const url = apiUrl(config.apiUrl);
   if (isBlank(config.bankId) || /[{}]/.test(config.bankId)) {
     throw denied("The Hindsight setting bankId must be a fixed bank name. A template is dynamic bank routing.");
   }
-  if (flag(config, env, "disabled")) throw denied("Hindsight is disabled by its configuration. Enabling Brain does not override that.");
-  if (flag(config, env, "dynamicBankId")) throw denied("The Hindsight setting dynamicBankId routes by workspace. Brain needs a fixed bank.");
-  if (flag(config, env, "optInOnly")) throw denied("The Hindsight setting optInOnly is an opt-in policy that Brain cannot resolve.");
+  if (flag(config, readEnv, "disabled")) throw denied("Hindsight is disabled by its configuration. Enabling Brain does not override that.");
+  if (flag(config, readEnv, "dynamicBankId")) throw denied("The Hindsight setting dynamicBankId routes by workspace. Brain needs a fixed bank.");
+  if (flag(config, readEnv, "optInOnly")) throw denied("The Hindsight setting optInOnly is an opt-in policy that Brain cannot resolve.");
   refuseOverrides(config);
-  return { apiUrl: url, bankId: config.bankId, token: token(config, env), writable: flag(config, env, "writeTools") !== false };
+  return { apiUrl: url, bankId: config.bankId, token: token(config, readEnv), writable: flag(config, readEnv, "writeTools") !== false };
 }

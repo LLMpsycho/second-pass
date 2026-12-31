@@ -11,11 +11,11 @@ import { disableScope, enableScope } from "./repo-scope.mjs";
 const USAGE = `Usage: node brain.mjs <command>     (run it inside the project checkout)
 
   status                              report whether Brain is enabled here, and for which project
-  enable [--repo <key>]               operator: allow Brain for this checkout
+  enable [--repo <repo>]              operator: allow Brain for this checkout
   disable                             operator: remove that permission
   list [--kind <kind>] [--query <text>]
   get <id> [--text]                   --text prints only the exact stored text
-  save --kind <kind> --topic <key> --title <title> [--source <pointer>]... [--supersedes <id>]...
+  save --kind <kind> --topic <topic> --title <title> [--source <pointer>]... [--supersedes <id>]...
        [--attempt <n>] [--provenance]  reads the exact text from standard input
 
 Kinds: note, decision, principle, plan.
@@ -114,7 +114,7 @@ async function main(argv) {
   if (parsed.positionals.length !== command.positionals) {
     throw new UsageError(`${argv[0]} takes ${command.positionals} positional argument${command.positionals === 1 ? "" : "s"}.`);
   }
-  const context = { directory: process.cwd(), env: process.env, home: homedir(), remote: false };
+  const context = { directory: process.cwd(), readEnv: (name) => process.env[name], home: homedir(), remote: false };
   const result = await command.run(context, parsed);
   const raw = command.raw?.(result, parsed.values);
   process.stdout.write(raw ?? `${JSON.stringify(result, null, 2)}\n`);

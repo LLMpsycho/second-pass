@@ -38,7 +38,7 @@ function provenanceProblem(provenance) {
 function payloadProblem(repoDigest, { kind, topic, title, textSha256, sources, provenance, supersedes }) {
   if (!KINDS.includes(kind)) return `kind must be one of: ${KINDS.join(", ")}`;
   if (typeof topic !== "string" || topic.length > 64 || !TOPIC.test(topic)) {
-    return "topic must be a lower-case key such as release-gate, 64 characters at most";
+    return "topic must be lower-case words joined by hyphens, such as release-gate, 64 characters at most";
   }
   if (!isLine(title, 200)) return "title must be one line of 1 to 200 characters";
   if (typeof textSha256 !== "string" || !SHA256.test(textSha256)) return "the text hash must be a SHA-256 digest";
@@ -114,8 +114,8 @@ function parseJson(value) {
   }
 }
 
-// A stored document is a record only when its bank, ID, tags and metadata all agree. The revision
-// key recomputed from the metadata must equal the key in the ID, so an edited field is detected.
+// A stored document is a record only when its bank, ID, tags and metadata all agree. The ID ends
+// in a hash of the metadata, and that hash is recomputed here, so an edited field is detected.
 function verify(scope, bankId, source) {
   const parsed = parseRecordId(source.id);
   if (!parsed || parsed.repoDigest !== scope.repoDigest) return { problem: "its ID is outside the namespace of this project" };
@@ -162,14 +162,14 @@ export function recordFromDocument(scope, bankId, id, document) {
 export function lineage(records, unverifiable = new Set()) {
   const groups = new Map();
   for (const record of records) {
-    const key = topicKey(record);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(record);
+    const name = topicKey(record);
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(record);
   }
-  const topics = [...groups.entries()].map(([key, revisions]) => {
+  const topics = [...groups.entries()].map(([name, revisions]) => {
     const present = new Set(revisions.map((record) => record.id));
     const superseded = new Set(revisions.flatMap((record) => record.supersedes));
-    const verified = !unverifiable.has(key) && [...superseded].every((id) => present.has(id));
+    const verified = !unverifiable.has(name) && [...superseded].every((id) => present.has(id));
     return {
       kind: revisions[0].kind,
       topic: revisions[0].topic,

@@ -29,8 +29,8 @@ const GIT_ENVIRONMENT = [
   "PROGRAMDATA", "PATHEXT", "TMPDIR", "TEMP", "TMP",
 ];
 
-function git(cwd, env, args) {
-  const allowed = Object.fromEntries(GIT_ENVIRONMENT.filter((name) => env[name] !== undefined).map((name) => [name, env[name]]));
+function git(cwd, readEnv, args) {
+  const allowed = Object.fromEntries(GIT_ENVIRONMENT.map((name) => [name, readEnv(name)]).filter(([, value]) => value !== undefined));
   try {
     return execFileSync("git", args, { cwd, env: allowed, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 })
       .replace(/\r?\n$/, "");
@@ -43,7 +43,7 @@ function git(cwd, env, args) {
 // A linked worktree shares the common directory of its main checkout, so it resolves to the same
 // root and inherits that checkout's binding. `worktree` is the directory the session edits, which
 // differs from `root` only in a linked worktree.
-function locate(directory, env) {
+function locate(directory, readEnv) {
   let real;
   try {
     real = typeof directory === "string" && isAbsolute(directory) ? realpathSync(directory) : undefined;
@@ -51,13 +51,13 @@ function locate(directory, env) {
     real = undefined;
   }
   if (!real || !statSync(real).isDirectory()) throw unavailable("The working directory must be an existing absolute path.");
-  const output = git(real, env, ["rev-parse", "--git-common-dir"]);
+  const output = git(real, readEnv, ["rev-parse", "--git-common-dir"]);
   if (output === undefined) throw unavailable("Brain needs a Git checkout, and this directory is not inside one.");
   const commonDir = realpathSync(resolve(real, output));
   if (basename(commonDir) !== ".git") {
     throw unavailable("Brain supports a normal checkout and its linked worktrees, not a bare repository or a submodule.");
   }
-  const top = git(real, env, ["rev-parse", "--show-toplevel"]);
+  const top = git(real, readEnv, ["rev-parse", "--show-toplevel"]);
   return { commonDir, root: dirname(commonDir), worktree: top === undefined ? real : realpathSync(top) };
 }
 
@@ -98,13 +98,13 @@ function withoutUserinfo(raw) {
   return raw.replace(/^[^@/:\s]+@(?=[^@/:\s]+:)/, "");
 }
 
-// `key` is set only when origin names exactly one GitHub repository. `digest` lets an explicit
+// `repo` is set only when origin names exactly one GitHub repository. `digest` lets an explicit
 // binding notice a later change of origin without storing the URL.
-function readOrigin(commonDir, env) {
-  const output = git(dirname(commonDir), env, ["--git-dir", commonDir, "config", "--get-all", "remote.origin.url"]) ?? "";
+function readOrigin(commonDir, readEnv) {
+  const output = git(dirname(commonDir), readEnv, ["--git-dir", commonDir, "config", "--get-all", "remote.origin.url"]) ?? "";
   const urls = [...new Set(output.split(/\r?\n/).filter((line) => line.trim() !== ""))];
   return {
-    key: urls.length === 1 ? githubKey(urls[0]) : undefined,
+    repo: urls.length === 1 ? githubKey(urls[0]) : undefined,
     digest: urls.length === 0 ? "none" : `sha256:${sha256(urls.map(withoutUserinfo).sort().join("\n"))}`,
   };
 }
@@ -122,8 +122,8 @@ function realTarget(path) {
   }
 }
 
-function settingsPath({ env, home }, { root, worktree }) {
-  const configured = env.XDG_CONFIG_HOME;
+function settingsPath({ readEnv, home }, { root, worktree }) {
+  const configured = readEnv("XDG_CONFIG_HOME");
   const base = typeof configured === "string" && isAbsolute(configured) ? configured : join(home, ".config");
   const path = join(base, "pstack", "brain.json");
   const target = realTarget(path);
@@ -181,18 +181,18 @@ function scopeOf({ root, worktree }, repo) {
   };
 }
 
-export function resolveScope({ directory, env, home }) {
-  const checkout = locate(directory, env);
+export function resolveScope({ directory, readEnv, home }) {
+  const checkout = locate(directory, readEnv);
   const { root, commonDir } = checkout;
-  const entry = readSettings(settingsPath({ env, home }, checkout)).checkouts[root];
+  const entry = readSettings(settingsPath({ readEnv, home }, checkout)).checkouts[root];
   if (entry === undefined) {
     throw disabled("Brain is not enabled for this checkout. The operator enables it with the brain CLI command: enable");
   }
-  const origin = readOrigin(commonDir, env);
+  const origin = readOrigin(commonDir, readEnv);
   const bound = isObject(entry) && typeof entry.repo === "string" && (
     entry.binding === "origin"
-      ? origin.key === entry.repo
-      : entry.binding === "explicit" && EXPLICIT_KEY.test(entry.repo) && origin.key === undefined && origin.digest === entry.origin
+      ? origin.repo === entry.repo
+      : entry.binding === "explicit" && EXPLICIT_KEY.test(entry.repo) && origin.repo === undefined && origin.digest === entry.origin
   );
   if (!bound) {
     throw denied("The origin of this checkout does not match the repository Brain was enabled for. The operator can run enable again to authorize it.");
@@ -200,23 +200,23 @@ export function resolveScope({ directory, env, home }) {
   return scopeOf(checkout, entry.repo);
 }
 
-export function enableScope({ directory, env, home, repo }) {
-  const checkout = locate(directory, env);
+export function enableScope({ directory, readEnv, home, repo }) {
+  const checkout = locate(directory, readEnv);
   const { root, commonDir } = checkout;
-  const path = settingsPath({ env, home }, checkout);
-  const origin = readOrigin(commonDir, env);
+  const path = settingsPath({ readEnv, home }, checkout);
+  const origin = readOrigin(commonDir, readEnv);
   let entry;
-  if (origin.key) {
-    if (repo !== undefined && repo !== origin.key) {
+  if (origin.repo) {
+    if (repo !== undefined && repo !== origin.repo) {
       throw invalid("--repo differs from the repository that origin names. Omit --repo for this checkout.");
     }
-    entry = { repo: origin.key, binding: "origin" };
+    entry = { repo: origin.repo, binding: "origin" };
   } else {
     if (repo === undefined) {
-      throw invalid("The origin of this checkout does not name one GitHub repository. Pass --repo <key>, for example --repo github.com/owner/name.");
+      throw invalid("The origin of this checkout does not name one GitHub repository. Pass --repo <repo>, for example --repo github.com/owner/name.");
     }
     if (typeof repo !== "string" || repo.length > 200 || !EXPLICIT_KEY.test(repo)) {
-      throw invalid("--repo must be a lower-case key of two or more segments, such as github.com/owner/name, 200 characters at most.");
+      throw invalid("--repo must be lower-case and have two or more segments, such as github.com/owner/name, 200 characters at most.");
     }
     entry = { repo, binding: "explicit", origin: origin.digest };
   }
@@ -224,19 +224,19 @@ export function enableScope({ directory, env, home, repo }) {
   return scopeOf(checkout, entry.repo);
 }
 
-export function disableScope({ directory, env, home }) {
-  const checkout = locate(directory, env);
+export function disableScope({ directory, readEnv, home }) {
+  const checkout = locate(directory, readEnv);
   const { root } = checkout;
-  const path = settingsPath({ env, home }, checkout);
+  const path = settingsPath({ readEnv, home }, checkout);
   if (!Object.hasOwn(readSettings(path).checkouts, root)) return { root, removed: false };
   updateSettings(path, ({ [root]: removed, ...rest }) => rest);
   return { root, removed: true };
 }
 
-export function readProvenance({ directory, env }) {
+export function readProvenance({ directory, readEnv }) {
   const real = realpathSync(directory);
   return {
-    branch: git(real, env, ["symbolic-ref", "--quiet", "--short", "HEAD"]) || null,
-    revision: git(real, env, ["rev-parse", "--quiet", "--verify", "HEAD^{commit}"]) || null,
+    branch: git(real, readEnv, ["symbolic-ref", "--quiet", "--short", "HEAD"]) || null,
+    revision: git(real, readEnv, ["rev-parse", "--quiet", "--verify", "HEAD^{commit}"]) || null,
   };
 }
