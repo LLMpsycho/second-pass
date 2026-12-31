@@ -7,6 +7,8 @@
 //   OPENCODE=/path/to/opencode node tests/opencode-smoke.mjs
 //   PSTACK_PACKAGE_DIR=/path/to/unpacked/package node tests/opencode-smoke.mjs
 //   KEEP=1 node tests/opencode-smoke.mjs  # keep the temp dir; a failed run always keeps it
+//   PSTACK_BRAIN_TEST_URL=http://127.0.0.1:18941 node tests/opencode-smoke.mjs
+//     # the brain stage writes a new bank to that disposable Hindsight server, not to the fixture
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
