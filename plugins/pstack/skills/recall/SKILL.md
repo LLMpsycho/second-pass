@@ -35,6 +35,8 @@ Transcripts live at `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/<encoded-cwd>/
 6. Verify against live state. Take the PRs, branches, and tickets that the mining and the sweep surfaced and check them with `git` and `gh`. When the answer hinges on what an agent actually did (the tools it ran, files it read, errors it hit), read the full transcript, not just a trimmed local copy.
 7. Write the brief to the contract below. Group by thread. Stay on the named topic.
 
+For step 4, the current worktree's enabled [brain vault](../brain/SKILL.md) counts as part of the shared record. Read only the notes relevant to the scoped topic. Verify claims that affect the next step against current sources.
+
 ## Output contract
 
 Lead with the capsule, then the thread status, then the problems, then the next move. Deeper detail goes below or gets cut.

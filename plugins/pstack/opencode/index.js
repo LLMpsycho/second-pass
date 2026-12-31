@@ -1,8 +1,9 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isSessionHookOff, readSheetText } from "../lib/model-sheet.mjs";
+import { syncAfterEdit } from "../skills/brain/scripts/vault-store.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const skillsDir = join(root, "skills");
@@ -55,6 +56,23 @@ export default {
       const installedRouter = (await ctx.skill.list()).data.find((skill) => skill.id === "pstack-poteto-mode");
       if (installedRouter?.path !== routerPath) return;
       event.system.push({ type: "text", text: mandate });
+    });
+    await ctx.tool?.hook("execute.after", async (event) => {
+      if (event.status !== "completed" || !["edit", "write"].includes(event.tool)) return;
+      const path = event.input?.path;
+      if (typeof path !== "string" || !isAbsolute(path) || !path.endsWith(".md") || ctx.location?.workspaceID) return;
+      try {
+        const session = await ctx.session.get({ sessionID: event.sessionID });
+        const directory = session.location?.directory;
+        if (!directory || session.location.workspaceID) return;
+        // File diffs identify remote resources with a machine prefix. Only
+        // refresh when the tool result resolves to the same absolute local file.
+        const resource = event.result?.metadata?.files?.[0]?.file;
+        if (typeof resource !== "string" || (!isAbsolute(resource) && resource.includes(":"))) return;
+        if (resolve(directory, resource) === resolve(path)) syncAfterEdit(directory, path);
+      } catch {
+        console.warn("pstack brain: could not refresh the index. Run the brain skill to check it.");
+      }
     });
     // Last, so a failure here cannot cost the routing hook. The agent editor has
     // no add: update creates an agent it does not have yet, as a primary agent

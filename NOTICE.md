@@ -28,6 +28,7 @@ This plugin is a port of upstream MIT-licensed work. The port's modifications an
 | `plugins/pstack/skills/reframe/` (v0.15.48 addition) | [cursor/plugins/pstack @ ca782ed](https://github.com/cursor/plugins/tree/ca782ed/pstack) | (c) 2026 Lauren Tan | MIT | [LICENSE](LICENSE) |
 | `plugins/pstack/skills/no-prose/` (v0.15.51 addition) | [cursor/plugins/pstack @ b87eb86](https://github.com/cursor/plugins/tree/b87eb86/pstack) | (c) 2026 Lauren Tan | MIT | [LICENSE](LICENSE) |
 | `plugins/pstack/skills/empirical-research/` | [DannyMac180/skills/empirical-research @ c664d65](https://github.com/DannyMac180/skills/tree/c664d65d44b9a222ff0e928cd814f8627957166e/empirical-research) | (c) 2026 Dan McAteer | MIT | [LICENSE-dannymac180-skills](LICENSE-dannymac180-skills) |
+| Brainmaxxing vault workflows | [poteto/brainmaxxing @ ec4d8e4](https://github.com/poteto/brainmaxxing/tree/ec4d8e43dee639d6f5d94aed3ca16af7b298ecfc) | (c) 2026 Lauren Tan | MIT | [LICENSE](LICENSE) |
 
 ## What changed in the port
 
