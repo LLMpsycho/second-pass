@@ -102,23 +102,24 @@ export function brainTools(ctx, { readEnv = (name) => process.env[name], home = 
     };
     // The store refuses a remote workspace by itself. Its checkout cannot be verified from here,
     // so there is no repository to ask a permission for.
-    if (!store.remote) {
-      // Local work only: Git and the operator's settings. A checkout that is not enabled ends the
-      // call here, before a permission request.
-      const { repo } = await contained(() => resolveScope(store));
-      // The request shows every input field except the text, which can be 200 kB.
-      const { text, ...shown } = input;
-      await ctx.permission.assert({
-        sessionID: call.sessionID,
-        agent: call.agent,
-        action: tool.permission,
-        resources: [repo],
-        save: [repo],
-        metadata: { tool: tool.name, ...shown },
-        source: { type: "tool", messageID: call.messageID, id: call.id },
-      });
-    }
-    return contained(() => tool.run(store, input));
+    if (store.remote) return contained(() => tool.run(store, input));
+    // Local work only: Git and the operator's settings. A checkout that is not enabled ends the
+    // call here, before a permission request.
+    const { repo, root } = await contained(() => resolveScope(store));
+    // The request shows every input field except the text, which can be 200 kB.
+    const { text, ...shown } = input;
+    await ctx.permission.assert({
+      sessionID: call.sessionID,
+      agent: call.agent,
+      action: tool.permission,
+      resources: [repo],
+      save: [repo],
+      metadata: { tool: tool.name, ...shown },
+      source: { type: "tool", messageID: call.messageID, id: call.id },
+    });
+    // The answer can take long, and the checkout can change meanwhile. The store resolves it
+    // again and refuses a checkout that is no longer the one the request named.
+    return contained(() => tool.run({ ...store, approved: { repo, root } }, input));
   }
 
   return TOOLS.map((tool) => ({
