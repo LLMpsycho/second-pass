@@ -146,24 +146,24 @@ export async function get(context, { id }) {
 
 // The one place where the status of a retain operation becomes a decision. An operation that
 // ended without storing the revision is dead, whatever its final status says.
-async function attemptState(operation, readBack) {
-  if (operation.status === "not_found") return { state: "unsent" };
-  if (operation.status === "pending" || operation.status === "processing") return { state: "running" };
-  if (operation.status === "completed" && (await readBack())) return { state: "landed" };
-  return { state: "dead", error: operation.error };
+async function attemptState(status, readBack) {
+  if (status === "not_found") return { state: "unsent" };
+  if (status === "pending" || status === "processing") return { state: "running" };
+  if (status === "completed" && (await readBack())) return { state: "landed" };
+  return { state: "dead" };
 }
 
 async function poll(client, id, readBack, { signal, budgetMs }) {
   const deadline = Date.now() + budgetMs;
   for (let delay = 250; ; delay = Math.min(delay * 2, 2000)) {
-    let operation;
+    let status;
     try {
-      operation = await client.operation(id);
+      status = await client.operation(id);
     } catch (error) {
       if (error.code !== "unavailable") throw error;
-      operation = { status: "pending" };
+      status = "pending";
     }
-    const state = await attemptState(operation, readBack);
+    const state = await attemptState(status, readBack);
     if (state.state === "landed" || state.state === "dead" || Date.now() + delay > deadline) return state;
     try {
       await sleep(delay, undefined, { signal });
@@ -223,9 +223,9 @@ export async function save(context, { kind, topic, title, text, sources = [], su
     }),
     running: pending,
     unsent: pending,
-    dead: (state) => ({
+    dead: () => ({
       status: "failed", ...write, nextAttempt: attempt + 1,
-      message: `Hindsight did not store the revision${state.error ? ` (${state.error})` : ""}. Save again with attempt ${attempt + 1}.`,
+      message: `Hindsight did not store the revision. Save again with attempt ${attempt + 1}.`,
     }),
   };
   // Undefined when the revision is absent. Throws `conflict` when other data sits at its ID.

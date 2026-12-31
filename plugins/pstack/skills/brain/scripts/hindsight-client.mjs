@@ -90,12 +90,6 @@ export function createClient(connection, { fetch = globalThis.fetch, signal, tim
     return body;
   }
 
-  function summary(message) {
-    if (typeof message !== "string" || message.trim() === "") return undefined;
-    const line = message.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 200);
-    return connection.token ? line.replaceAll(connection.token, "[redacted]") : line;
-  }
-
   const client = {
     async retain({ id, text, tags, metadata, context, operationId }) {
       const reply = await exchange("retain", "/memories", {
@@ -108,10 +102,12 @@ export function createClient(connection, { fetch = globalThis.fetch, signal, tim
       return "acknowledged";
     },
 
+    // The status only. The server's error text for a failed operation is a response body, and it
+    // can quote anything, so it stays here. The operator looks the operation up by its ID.
     async operation(operationId) {
       const body = found("operation", await exchange("operation", `/operations/${operationId}`));
       if (!OPERATION_STATUSES.includes(body.status)) throw unexpected("operation");
-      return { status: body.status, error: summary(body.error_message) };
+      return body.status;
     },
 
     async document(id) {
