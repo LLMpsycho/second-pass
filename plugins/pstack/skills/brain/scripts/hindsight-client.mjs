@@ -18,6 +18,9 @@ const isDocument = (value) =>
   Array.isArray(value.tags) && value.tags.every((tag) => typeof tag === "string") &&
   (value.document_metadata === undefined || value.document_metadata === null || isObject(value.document_metadata));
 
+// One wording for a cancellation, whether it stops a request or the wait between two requests.
+export const cancelled = (label) => unavailable(`Hindsight ${label}: ${FAILURES.aborted}.`);
+
 // The server's search also matches document IDs. Only a match in the text counts as a text match.
 export const matchedText = (item) => !Array.isArray(item.matched_fields) || item.matched_fields.some((field) => field !== "id");
 
@@ -56,7 +59,7 @@ export function createClient(connection, { fetch = globalThis.fetch, signal, tim
       return { status: response.status, redirected: response.type === "opaqueredirect", text: await readBounded(label, response) };
     } catch (error) {
       if (error instanceof BrainError) throw error;
-      if (signal?.aborted) throw unavailable(`Hindsight ${label}: ${FAILURES.aborted}.`);
+      if (signal?.aborted) throw cancelled(label);
       return { lost: timeout.aborted ? "timeout" : "network" };
     }
   }

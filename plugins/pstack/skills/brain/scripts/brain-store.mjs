@@ -3,7 +3,7 @@
 // `readEnv(name)` returns one environment variable. No module here takes the whole environment.
 import { setTimeout as sleep } from "node:timers/promises";
 import { conflict, denied, invalid, unavailable } from "./brain-error.mjs";
-import { createClient, matchedText } from "./hindsight-client.mjs";
+import { cancelled, createClient, matchedText } from "./hindsight-client.mjs";
 import { resolveConnection } from "./hindsight-config.mjs";
 import {
   KINDS, buildRevision, lineage, operationId, parseRecordId, recordFromDocument, recordFromListItem, topicKey,
@@ -165,7 +165,12 @@ async function poll(client, id, readBack, { signal, budgetMs }) {
     }
     const state = await attemptState(operation, readBack);
     if (state.state === "landed" || state.state === "dead" || Date.now() + delay > deadline) return state;
-    await sleep(delay, undefined, { signal });
+    try {
+      await sleep(delay, undefined, { signal });
+    } catch (error) {
+      if (!signal?.aborted) throw error;
+      throw cancelled("operation");
+    }
   }
 }
 
