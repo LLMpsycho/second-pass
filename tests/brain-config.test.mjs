@@ -70,7 +70,43 @@ test("an override section without a sensitive key is accepted", async () => {
   const { workspace, brain } = await setup();
   workspace.configure({ harnesses: { opencode: { autoRecall: false } }, paths: {}, banks: null });
   expect(outcome(await brain(["list"]))).toEqual([0, "ok"]);
-});
+  workspace.configure({
+    harnesses: { opencode: { banks: { [workspace.bankId]: { autoRecall: false } }, paths: { "/srv/app": { retainSessions: false } } } },
+  });
+  expect((await brain(["status"])).json).toMatchObject({ status: "ok", writable: true });
+  expect(outcome(await save(brain))).toEqual([0, "stored"]);
+}, 30_000);
+
+// The Hindsight plugin merges the banks and paths sections of a harness entry into the effective
+// configuration, so an override there changes the bank, the access or the endpoint as well.
+test("a sensitive override in the banks or paths section of a harness entry is denied", async () => {
+  const { fixture, workspace, brain } = await setup();
+  const overrides = [
+    ["writeTools", false],
+    ["disabled", true],
+    ["bank", "other-bank-value"],
+    ["apiUrl", "http://127.0.0.1:9/nested-secret-value"],
+  ];
+  for (const section of ["banks", "paths"]) {
+    const entry = section === "banks" ? workspace.bankId : "/srv/nested-path-value";
+    for (const [field, value] of overrides) {
+      workspace.configure({ harnesses: { "nested-harness-value": { [section]: { [entry]: { [field]: value } } } } });
+      for (const result of [await brain(["status"]), await save(brain, `nested-${section}-${field.toLowerCase()}`)]) {
+        expect(outcome(result), `${section}.${field}: ${result.stdout}`).toEqual([1, "denied"]);
+        for (const word of ["harnesses", section, field]) expect(result.json.message).toContain(word);
+        expect(result.stdout + result.stderr).not.toMatch(/other-bank-value|nested-secret-value|nested-path-value|nested-harness-value/);
+      }
+    }
+  }
+  for (const [name, layer] of [
+    ["a nested section that is not an object", { banks: "all" }],
+    ["a nested entry that is not an object", { paths: { "/srv/app": true } }],
+  ]) {
+    workspace.configure({ harnesses: { opencode: layer } });
+    expect(outcome(await brain(["list"])), name).toEqual([1, "denied"]);
+  }
+  expect(fixture.requests).toEqual([]);
+}, 60_000);
 
 test("a configured header command is denied and never runs", async () => {
   const { fixture, workspace, brain } = await setup();
