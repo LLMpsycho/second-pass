@@ -102,8 +102,9 @@ function token(config, readEnv) {
     }
   }
   if (!isBlank(config.apiToken)) return config.apiToken;
+  // The Hindsight plugin trims the variable that apiTokenEnv names, so Brain sends the same token.
   const named = isBlank(config.apiTokenEnv) ? undefined : readEnv(config.apiTokenEnv);
-  if (!isBlank(named)) return named;
+  if (!isBlank(named)) return named.trim();
   const fallback = readEnv("HINDSIGHT_API_TOKEN");
   return isBlank(fallback) ? undefined : fallback;
 }
