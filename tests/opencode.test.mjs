@@ -198,6 +198,41 @@ test("a cancelled call and a server that cannot be reached are results, not exce
   expect(await call("pstack_brain_save", NOTE)).toMatchObject({ status: "unavailable" });
 }, 30_000);
 
+test("an unexpected failure of the store is a result that names only the error class", async () => {
+  const { workspace, root } = await brainSetup();
+  const failingAt = (failing) => {
+    const asked = [];
+    const tools = brainTools({
+      session: { get: async () => ({ location: { directory: root } }) },
+      permission: { assert: async (request) => asked.push(request) },
+    }, {
+      home: workspace.home,
+      readEnv: (name) => {
+        if (name === failing) throw new RangeError("token-value-123");
+        return workspace.readEnv(name);
+      },
+    });
+    const call = async (name, input) => {
+      const tool = tools.find((entry) => entry.name === name);
+      const result = await tool.execute(input, { sessionID: "widgets", agent: "build", messageID: "msg_1", id: "call_1", signal: new AbortController().signal });
+      return JSON.parse(result.content);
+    };
+    return { asked, call };
+  };
+  const unexpected = { status: "unavailable", message: "Unexpected failure (RangeError)." };
+
+  // Before the permission request: the scope reads this variable.
+  const early = failingAt("XDG_CONFIG_HOME");
+  for (const [name, input] of EVERY_BRAIN_TOOL) expect(await early.call(name, input)).toEqual(unexpected);
+  expect(early.asked).toEqual([]);
+
+  // After it: only the store reads the Hindsight configuration.
+  const late = failingAt("HINDSIGHT_CONFIG");
+  expect(await late.call("pstack_brain_list", {})).toEqual(unexpected);
+  expect(await late.call("pstack_brain_save", NOTE)).toEqual(unexpected);
+  expect(late.asked).toHaveLength(2);
+}, 30_000);
+
 test("registers each bundled agent as a subagent under its Claude Code name", async () => {
   const { agents } = await setup();
   const agentFiles = readdirSync(new URL("../plugins/pstack/agents/", import.meta.url)).filter((name) => name.endsWith(".md"));
