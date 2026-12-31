@@ -160,7 +160,7 @@ export async function get(context, { id }) {
 }
 
 // The one place where the status of a retain operation becomes a decision. Each status maps to
-// the state of the attempt when the exact revision can be read back, and when it cannot. Only a
+// the state of the revision when its exact document can be read back, and when it cannot. Only a
 // dead attempt allows the next one: the operation ended in failure, and nothing was stored.
 const ATTEMPT_STATES = {
   pending: ["running", "running"],
@@ -168,28 +168,33 @@ const ATTEMPT_STATES = {
   completed: ["landed", "unconfirmed"],
   failed: ["landed", "dead"],
   cancelled: ["landed", "dead"],
-  // A stored record whose operation the server no longer keeps, or an attempt that was never sent.
+  // The server knows no operation: a stored record whose operations it no longer keeps, or a
+  // revision that was never sent.
   not_found: ["landed", "unsent"],
 };
+const stateOf = (status, present) => ATTEMPT_STATES[status][present ? 0 : 1];
 
-// The read-back comes after the status, so a revision that lands between the two is seen.
-async function attemptState(status, readBack) {
-  const [present, absent] = ATTEMPT_STATES[status];
-  if (present === absent) return present;
-  return (await readBack()) ? present : absent;
+// The state of a revision before a save sends anything. `last` is the last attempt whose
+// operation the server knows, and 0 when it knows none. The document is read after the statuses
+// and in every state: a revision that lands between the two reads is seen, and `readBack` throws
+// `conflict` for other data at the ID whatever the operation says.
+async function reconcile(client, operationOf, readBack) {
+  let last = 0;
+  let status = "not_found";
+  for (let attempt = 1; attempt <= MAX_ATTEMPT; attempt++) {
+    const next = await client.operation(operationOf(attempt));
+    if (next === "not_found") break;
+    last = attempt;
+    status = next;
+  }
+  return { last, state: stateOf(status, await readBack()) };
 }
 
-async function poll(client, id, readBack, { signal, budgetMs }) {
+// Waits for the attempt that this save sent. `observe` gives its state.
+async function poll(observe, { signal, budgetMs }) {
   const deadline = Date.now() + budgetMs;
   for (let delay = 250; ; delay = Math.min(delay * 2, 2000)) {
-    let status;
-    try {
-      status = await client.operation(id);
-    } catch (error) {
-      if (error.code !== "unavailable") throw error;
-      status = "pending";
-    }
-    const state = await attemptState(status, readBack);
+    const state = await observe();
     if (state === "landed" || state === "dead" || Date.now() + delay > deadline) return state;
     try {
       await sleep(delay, undefined, { signal });
@@ -236,48 +241,48 @@ export async function save(context, { kind, topic, title, text, sources = [], su
     kind, topic, title, text, sources, supersedes,
     provenance: provenance || kind === "plan" ? readProvenance(context) : null,
   });
-  const write = { id: revision.id, operationId: operationId(connection.bankId, revision.id, attempt), attempt };
-  const pending = (message) => ({ status: "pending", ...write, message });
-  const waiting = () => pending("Hindsight has not confirmed the save yet. Run the same command again to learn the result.");
-  // The save result for each state of this attempt. `replay` is true when this run sent nothing.
+  const operationOf = (number) => operationId(connection.bankId, revision.id, number);
+  // An answer names the attempt that decided it. It names none when the server knows no operation.
+  const named = (number) => ({ id: revision.id, ...(number > 0 ? { operationId: operationOf(number), attempt: number } : {}) });
+  const pending = (number, message) => ({ status: "pending", ...named(number), message });
+  const waiting = (number) => pending(number, "Hindsight has not confirmed the save yet. Run the same command again to learn the result.");
+  // The save result for each state. `replay` is true when this run sent nothing.
   const result = {
-    landed: (replay) => ({
-      status: "stored", ...write, ...(replay ? { alreadyStored: true } : {}),
+    landed: (number, replay) => ({
+      status: "stored", ...named(number), ...(replay ? { alreadyStored: true } : {}),
       message: replay ? "This revision was already stored." : "The revision is stored, and its exact text was read back.",
     }),
     running: waiting,
     unsent: waiting,
-    unconfirmed: () => pending(
-      "Hindsight reports the operation as completed, but the exact revision cannot be read back. Run the same command again to learn the result.",
+    unconfirmed: (number) => pending(
+      number, "Hindsight reports the operation as completed, but the exact revision cannot be read back. Run the same command again to learn the result.",
     ),
-    dead: () => (attempt < MAX_ATTEMPT
+    dead: (number) => (number < MAX_ATTEMPT
       ? {
-        status: "failed", ...write, nextAttempt: attempt + 1,
-        message: `Hindsight did not store the revision. Save again with attempt ${attempt + 1}.`,
+        status: "failed", ...named(number), nextAttempt: number + 1,
+        message: `Hindsight did not store the revision. Save again with attempt ${number + 1}.`,
       }
       : {
-        status: "failed", ...write,
+        status: "failed", ...named(number),
         message: `Hindsight did not store the revision, and the attempt limit of ${MAX_ATTEMPT} is reached. Nothing was stored.`,
       }),
   };
-  // Undefined when the revision is absent. Throws `conflict` when other data sits at its ID.
+  // True when the exact revision is stored. Throws `conflict` when other data sits at its ID.
   const readBack = async () => {
     const document = await client.document(revision.id);
-    return document === null ? undefined : recordFromDocument(scope, connection.bankId, revision.id, document);
+    if (document !== null) recordFromDocument(scope, connection.bankId, revision.id, document);
+    return document !== null;
   };
-  const stateOf = async (id) => attemptState(await client.operation(id), readBack);
 
-  // The state of this attempt decides first, so an exact revision that is already stored is
-  // accepted before any stale-parent check. A retry after a restart then succeeds even when a
-  // later correction has replaced its parent.
-  const current = await stateOf(write.operationId);
-  if (current !== "unsent") return result[current](true);
-  if (attempt > 1) {
-    const previous = await stateOf(operationId(connection.bankId, revision.id, attempt - 1));
-    if (previous === "landed") return result.landed(true);
-    if (previous !== "dead") {
-      throw conflict(`Attempt ${attempt} is allowed only after attempt ${attempt - 1} has failed. Run the save again with attempt ${attempt - 1}.`);
-    }
+  // The state of the revision decides, and the attempt number of the caller only says whether
+  // this run may send. So the answer is the same for every attempt number, and an exact revision
+  // that is already stored is accepted before any stale-parent check: a retry after a restart
+  // succeeds even when a later correction has replaced its parent.
+  const { last, state } = await reconcile(client, operationOf, readBack);
+  if (state !== "unsent" && state !== "dead") return result[state](last, true);
+  if (attempt !== last + 1) {
+    if (state === "dead" && attempt <= last) return result.dead(last);
+    throw conflict(`Attempt ${attempt} is allowed only after attempt ${attempt - 1} has failed. Run the save again with attempt ${last + 1}.`);
   }
 
   await checkLineage(session, revision);
@@ -287,11 +292,22 @@ export async function save(context, { kind, topic, title, text, sources = [], su
     tags: scope.tags,
     metadata: revision.metadata,
     context: `pstack brain ${revision.kind}`,
-    operationId: write.operationId,
+    operationId: operationOf(attempt),
   });
   // The server may have applied a retain whose acknowledgement was lost. The same command derives
   // the same IDs, so the rerun finds out.
-  if (sent === "lost") return waiting();
-  const settled = await poll(client, write.operationId, readBack, { signal: context.signal, budgetMs: context.pollBudgetMs ?? POLL_BUDGET_MS });
-  return result[settled](false);
+  if (sent === "lost") return waiting(attempt);
+  // A status that cannot be read says nothing, so that step of the wait counts as running.
+  const observe = async () => {
+    let status;
+    try {
+      status = await client.operation(operationOf(attempt));
+    } catch (error) {
+      if (error.code !== "unavailable") throw error;
+      return "running";
+    }
+    return stateOf(status, await readBack());
+  };
+  const settled = await poll(observe, { signal: context.signal, budgetMs: context.pollBudgetMs ?? POLL_BUDGET_MS });
+  return result[settled](attempt, false);
 }
