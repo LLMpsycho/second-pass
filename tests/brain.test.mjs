@@ -118,6 +118,20 @@ test("list filters by kind, by title, and by text through the server's search", 
   expect(await topics(brain, "--query", "pstack.brain.v1")).toEqual([]);
 }, 30_000);
 
+test("a search that matches one of two competing heads lists the topic with both heads", async () => {
+  const { fixture, workspace, root, brain } = await setup();
+  const topic = { kind: "decision", topic: "cache", title: "Cache choice" };
+  const first = await seedRecord(fixture, workspace, root, { ...topic, text: "Use Redis. Marker: only-in-the-first." });
+  const second = await seedRecord(fixture, workspace, root, { ...topic, text: "Use Memcached." });
+  expect((await topics(brain))[0].heads).toHaveLength(2);
+
+  // One head alone would make the topic look resolved.
+  const found = await topics(brain, "--query", "only-in-the-first");
+  expect(found.map((listed) => listed.topic)).toEqual(["cache"]);
+  expect(found[0].heads.map((head) => head.id).sort()).toEqual([first, second].sort());
+  expect(await topics(brain, "--query", "no-such-words")).toEqual([]);
+}, 30_000);
+
 test("malformed input is invalid and reaches no server", async () => {
   const { fixture, brain } = await setup();
   const valid = { kind: "note", topic: "input", title: "Input" };
