@@ -1,5 +1,6 @@
 // Retry after a restart and bounded pagination, as a user of the brain CLI sees them.
 import { expect, onTestFinished, test } from "bun:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { brainModule, enabledCheckout, saveArgs, seedRecord } from "./brain-harness.mjs";
 import { scratch } from "./scratch.mjs";
 
@@ -52,6 +53,32 @@ test("an operation that stays pending is reported as pending, and a rerun sends 
   expect(outcome(done)).toEqual([0, "stored"]);
   expect(done.json.id).toBe(first.id);
   expect(fixture.operations(bankId)).toHaveLength(1);
+}, 30_000);
+
+test("a save cancelled while it waits for the operation fails as unavailable, and names the cancellation", async () => {
+  const { fixture, workspace, root } = await setup();
+  fixture.switches.operations = "pending";
+  const { save } = await brainModule("brain-store.mjs");
+  const { BrainError } = await brainModule("brain-error.mjs");
+  const controller = new AbortController();
+  const failure = save(
+    { directory: root, readEnv: workspace.readEnv, home: workspace.home, signal: controller.signal, pollBudgetMs: 10_000 },
+    { ...note, text: "Cancelled while it waits." },
+  ).then(() => undefined, (error) => error);
+
+  // After the retain, each answer about the operation is followed by a sleep of 250 ms or more.
+  // The abort arrives 50 ms into one of those sleeps.
+  const asked = () => fixture.count("GET", /\/operations\//);
+  while (fixture.count("POST") === 0) await sleep(5);
+  for (const seen = asked(); asked() === seen; ) await sleep(5);
+  await sleep(50);
+  controller.abort();
+
+  const error = await failure;
+  expect(error).toBeInstanceOf(BrainError);
+  expect(error.code).toBe("unavailable");
+  expect(error.message).toContain("the request was cancelled");
+  expect(fixture.count("POST")).toBe(1);
 }, 30_000);
 
 test("a failed operation reports the next attempt, and that attempt stores the revision", async () => {
