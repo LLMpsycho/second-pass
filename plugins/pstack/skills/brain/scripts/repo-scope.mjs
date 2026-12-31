@@ -147,24 +147,29 @@ function readSettings(path) {
   }
 }
 
-// Each writer publishes a complete file by rename, and re-reads just before it does, so two
-// concurrent enables cannot drop each other's entry and a killed writer leaves no lock behind.
+// Each writer publishes a complete file by rename, so a reader never sees a partial file and a
+// killed writer leaves no lock behind. A rename cannot be made conditional, so two writers that
+// overlap can each replace the other's file. A writer therefore returns only after it has read
+// the published file and found its own change there, and it publishes again when the change is
+// missing. This is not mutual exclusion: a change is still lost when another writer read the
+// file before this writer's rename and renames after this writer's confirming read. Three
+// attempts bound the work, and a writer that uses them all reports `unavailable`.
 function updateSettings(path, change) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const render = (checkouts) => `${JSON.stringify({ schemaVersion: 1, checkouts: change(checkouts) }, null, 2)}\n`;
+  const holdsChange = (settings) => render(settings.checkouts) === settings.text;
   for (let attempt = 0; attempt < 3; attempt++) {
     const before = readSettings(path);
-    const next = `${JSON.stringify({ schemaVersion: 1, checkouts: change(before.checkouts) }, null, 2)}\n`;
-    if (next === before.text) return;
+    if (holdsChange(before)) return;
     const temporary = `${path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
     try {
-      writeFileSync(temporary, next, { mode: 0o600, flag: "wx" });
-      if (readSettings(path).text === before.text) {
-        renameSync(temporary, path);
-        return;
-      }
+      writeFileSync(temporary, render(before.checkouts), { mode: 0o600, flag: "wx" });
+      if (readSettings(path).text !== before.text) continue;
+      renameSync(temporary, path);
     } finally {
       rmSync(temporary, { force: true });
     }
+    if (holdsChange(readSettings(path))) return;
   }
   throw unavailable("The Brain settings file kept changing during the update. Run the command again.");
 }
