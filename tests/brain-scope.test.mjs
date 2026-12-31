@@ -283,6 +283,20 @@ test("a settings path inside the checkout is denied", async () => {
   expect(fixture.requests).toEqual([]);
 }, 30_000);
 
+test("a settings location that cannot be written is unavailable, with a message that names it", async () => {
+  const { fixture, workspace } = await setup();
+  const { root, brain } = workspace.checkout({ origin: ORIGIN });
+  // A regular file stands where the directory of the settings files belongs.
+  const directory = dirname(workspace.settingsFile(root));
+  mkdirSync(dirname(directory), { recursive: true });
+  writeFileSync(directory, "");
+  const result = await brain(["enable"]);
+  expect(outcome(result), result.stdout + result.stderr).toEqual([1, "unavailable"]);
+  expect(result.json.message).toContain("Brain settings");
+  expect(result.json.message).not.toContain("Unexpected failure");
+  expect(fixture.requests).toEqual([]);
+}, 30_000);
+
 test("a bare repository and a directory outside Git are unavailable", async () => {
   const { fixture, workspace } = await setup();
   const bare = scratch("pstack-brain-bare-");
