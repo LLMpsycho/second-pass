@@ -1,7 +1,7 @@
 // Retry after a restart and bounded pagination, as a user of the brain CLI sees them.
 import { expect, onTestFinished, test } from "bun:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { brainModule, enabledCheckout, saveArgs, seedRecord } from "./brain-harness.mjs";
+import { brainModule, enabledCheckout, git, saveArgs, seedRecord } from "./brain-harness.mjs";
 import { scratch } from "./scratch.mjs";
 
 const setup = (options) => enabledCheckout({ makeDir: scratch, onFinish: onTestFinished, ...options });
@@ -26,6 +26,37 @@ test("a lost acknowledgement is pending, and the same command in a new process f
   expect(second.json).toMatchObject({ id: first.json.id, operationId: first.json.operationId, attempt: 1, alreadyStored: true });
   expect(fixture.operations(bankId)).toEqual([{ id: first.json.operationId, status: "completed" }]);
   expect((await brain(["get", first.json.id, "--text"])).stdout).toBe("Survives a lost reply.");
+}, 30_000);
+
+test("a plan whose acknowledgement was lost keeps its IDs on another branch and at another commit", async () => {
+  const { fixture, workspace, bankId, root, brain } = await setup();
+  const repository = (...args) => git(root, workspace.env, ...args);
+  const plan = saveArgs({ kind: "plan", topic: "cutover", title: "Cutover plan" });
+  const rerun = () => brain(plan, { input: "Step one.\n" });
+  repository("commit", "-q", "--allow-empty", "-m", "initial");
+  const approvedOn = { branch: repository("symbolic-ref", "--short", "HEAD"), revision: repository("rev-parse", "HEAD") };
+
+  fixture.switches.operations = "pending";
+  fixture.switches.loseAcknowledgement = true;
+  const first = await rerun();
+  expect(outcome(first), first.stdout + first.stderr).toEqual([3, "pending"]);
+  fixture.switches.loseAcknowledgement = false;
+
+  // The live Git state changes twice while the retain is still in the queue.
+  for (const change of [["checkout", "-q", "-b", "later"], ["commit", "-q", "--allow-empty", "-m", "second"]]) {
+    repository(...change);
+    const waiting = await rerun();
+    expect(outcome(waiting), `${change[0]}: ${waiting.stdout}`).toEqual([3, "pending"]);
+    expect(waiting.json, change[0]).toMatchObject({ id: first.json.id, operationId: first.json.operationId, attempt: 1 });
+  }
+  fixture.release();
+  const done = await rerun();
+  expect(outcome(done), done.stdout).toEqual([0, "stored"]);
+  expect(done.json).toMatchObject({ id: first.json.id, operationId: first.json.operationId, alreadyStored: true });
+  expect(fixture.count("POST")).toBe(1);
+  expect(fixture.operations(bankId)).toHaveLength(1);
+  expect(repository("rev-parse", "HEAD")).not.toBe(approvedOn.revision);
+  expect((await brain(["get", first.json.id])).json.record.provenance).toEqual(approvedOn);
 }, 30_000);
 
 test("an operation that stays pending is reported as pending, and a rerun sends no second retain", async () => {
