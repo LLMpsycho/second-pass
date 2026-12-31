@@ -63,19 +63,14 @@ function textProblem(text) {
   return undefined;
 }
 
-// No clock value enters the canonical payload, so a restarted process derives the same ID.
-function recordId(scope, { kind, topic, title, textSha256, sources, provenance, supersedes }) {
-  const canonical = JSON.stringify({
-    schema: SCHEMA,
-    repo: scope.repo,
-    kind,
-    topic,
-    title,
-    textSha256,
-    sources,
-    provenance: provenance && { branch: provenance.branch, revision: provenance.revision },
-    supersedes,
-  });
+// The ID commits to what the user approved and supplied: the repository, the kind, the topic, the
+// title, the text, the sources and the superseded records. A restarted process derives the same
+// ID from the same input, and that ID is the only handle it has on a save whose acknowledgement
+// was lost. So nothing that can change between two runs enters it: no clock value, and no
+// provenance. Provenance comes from the live Git state. With it in the ID, the same approved text
+// got another ID and another operation as soon as the branch or the commit moved.
+function recordId(scope, { kind, topic, title, textSha256, sources, supersedes }) {
+  const canonical = JSON.stringify({ schema: SCHEMA, repo: scope.repo, kind, topic, title, textSha256, sources, supersedes });
   return `${SCHEMA}.${scope.repoDigest}.${kind}.${topic}.${sha256(canonical).slice(0, 32)}`;
 }
 
@@ -115,7 +110,8 @@ function parseJson(value) {
 }
 
 // A stored document is a record only when its bank, ID, tags and metadata all agree. The ID ends
-// in a hash of the metadata, and that hash is recomputed here, so an edited field is detected.
+// in a hash of the fields that recordId names, and that hash is recomputed here, so an edit of one
+// of them is detected. Provenance is outside the ID: it is checked for its shape only.
 function verify(scope, bankId, source) {
   const parsed = parseRecordId(source.id);
   if (!parsed || parsed.repoDigest !== scope.repoDigest) return { problem: "its ID is outside the namespace of this project" };
