@@ -71,7 +71,7 @@ Keep one topic per record. State the verified fact or decision, why it matters, 
 | `text` | At most 200,000 bytes of UTF-8. Brain stores the text exactly as given. |
 | `sources` | At most 20 pointers, each one line of at most 300 characters. On the CLI, repeat `--source`. |
 | `supersedes` | The IDs of the current heads that this record replaces. On the CLI, repeat `--supersedes`. Leave it out for a new topic. |
-| `provenance` | Set it to attach the current branch and commit. Set it for evidence that holds only for this branch or worktree, such as a finding about code that is not merged. On the CLI, pass `--provenance`. A `plan` always carries its branch and commit. |
+| `provenance` | Set it to attach the current branch and commit. Set it for evidence that holds only for this branch or worktree, such as a finding about code that is not merged. On the CLI, pass `--provenance`. A `plan` always carries its branch and commit. The branch and commit are attached to the record. They are not part of its ID, so the same approved text has the same ID on every branch. |
 
 Call `list` before you save, so that you know whether the topic exists. If `status` reports `writable: false`, a save answers `denied`, so say that before you propose a record.
 
@@ -87,7 +87,7 @@ On the CLI, pass the text on standard input through a quoted here-document, so t
 | --- | --- | --- |
 | `ok` | The read, the `enable`, or the `disable` succeeded. | Use the result. |
 | `stored` | The record is in the bank, and Brain read its exact text back. `alreadyStored: true` means that an earlier save stored it. | Report the record's `id`. |
-| `pending` | Hindsight has not confirmed the save. | Run the same save again with nothing changed, `attempt` included. The save recomputes the same IDs, so the second run learns the result of the first. If the result is still `pending`, report that and continue. A `plan`, or a record with `provenance`, takes its ID from the current commit too. If the commit changed since the first run, call `get` with the `id` from the `pending` result instead. |
+| `pending` | Hindsight has not confirmed the save. | Run the same save again with nothing changed, `attempt` included. The save recomputes the same IDs, so the second run learns the result of the first. If the result is still `pending`, report that and continue. |
 | `failed` | Hindsight did not store the record. | Only now, save again with `attempt` set to the `nextAttempt` that the result names. Change nothing else. A result without `nextAttempt` means that the attempt limit is reached. Report it. |
 | `disabled` | Brain is not enabled for this checkout. | Continue without Brain. Do not enable it unless the user asks. |
 | `denied` | A setting forbids the operation, or Brain cannot verify the checkout. Examples are Hindsight's `disabled` or `writeTools: false` setting, a Hindsight configuration that Brain cannot resolve, an `origin` that no longer matches the enabled repository, and a directory that is not a worktree of the enabled checkout. | Report the `message`. Do not work around the setting. If the message says that the repository changed after the permission was given, call the tool again, so that the request names the current repository. |
