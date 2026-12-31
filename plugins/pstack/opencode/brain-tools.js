@@ -65,7 +65,7 @@ const TOOLS = [
       "in `supersedes` (every current head when the topic has several). Status `stored`: the exact text was read back. " +
       "`pending`: Hindsight has not confirmed yet, so call again with the same input. `failed`: nothing was stored, so " +
       "call again with `attempt` set to `nextAttempt`, and stop when the result names none. `conflict`: the topic " +
-      "changed, so list it again before a new save.",
+      "changed or the attempt number is too high, so read the message and list the topic again before a new save.",
     input: schema({
       kind,
       topic: {
@@ -81,7 +81,8 @@ const TOOLS = [
       provenance: {
         type: "boolean",
         description: "Attach the current branch and commit. Set it for evidence that holds only for this branch or " +
-          "worktree, such as a finding about code that is not merged. A plan always carries them.",
+          "worktree, such as a finding about code that is not merged. A plan always carries them. A record that " +
+          "is already stored keeps the branch and commit of its first save.",
       },
     }, ["kind", "topic", "title", "text"]),
   },
