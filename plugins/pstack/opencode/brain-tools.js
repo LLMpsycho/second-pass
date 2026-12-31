@@ -64,7 +64,8 @@ const TOOLS = [
       "transcripts. To correct a record, save the new text with the same kind and topic, and name the current head ID " +
       "in `supersedes` (every current head when the topic has several). Status `stored`: the exact text was read back. " +
       "`pending`: Hindsight has not confirmed yet, so call again with the same input. `failed`: nothing was stored, so " +
-      "call again with `attempt` set to `nextAttempt`. `conflict`: the topic changed, so list it again before a new save.",
+      "call again with `attempt` set to `nextAttempt`, and stop when the result names none. `conflict`: the topic " +
+      "changed, so list it again before a new save.",
     input: schema({
       kind,
       topic: {

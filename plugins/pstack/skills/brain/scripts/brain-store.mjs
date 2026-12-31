@@ -1,5 +1,5 @@
 // The use cases of the brain store: status, list, get and save. Each takes one context
-// { directory, readEnv, home, fetch, signal, remote } plus its own input, and throws BrainError.
+// { directory, readEnv, home, fetch, signal, remote, approved } plus its own input, and throws BrainError.
 // `readEnv(name)` returns one environment variable. No module here takes the whole environment.
 import { setTimeout as sleep } from "node:timers/promises";
 import { conflict, denied, invalid, unavailable } from "./brain-error.mjs";

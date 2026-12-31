@@ -35,7 +35,7 @@ Every JSON result has a `status` field. [Outcomes](#outcomes) says what to do fo
 Enabling is the operator's decision. The `enable` command records the checkout in the operator's settings, one file per checkout under `${XDG_CONFIG_HOME:-~/.config}/pstack/brain-checkouts/`, and binds it to the repository. Run `enable` only when the user asks to enable the brain for this project. Run `disable` only when the user asks for that. Never edit a settings file or the Hindsight configuration yourself.
 
 - `enable` takes the repository from the checkout's `origin` when `origin` names one GitHub repository. Otherwise `enable` answers `invalid`. Ask the user for the repository name, then run `enable --repo <repo>`, for example `enable --repo github.com/owner/name`.
-- A linked worktree uses the setting of its main checkout.
+- A linked worktree that Git registered with `git worktree add` uses the setting of its main checkout. Another directory that points at the repository answers `denied`.
 - A moved or renamed clone is not enabled. After the operator enables it again, it reads the same records.
 - A fork is another repository, so it has its own records.
 - OpenCode has no tool for `enable`. When the session has no shell tool, give the user the exact command to run in the checkout.
@@ -91,7 +91,7 @@ On the CLI, pass the text on standard input through a quoted here-document, so t
 | `failed` | Hindsight did not store the record. | Only now, save again with `attempt` set to the `nextAttempt` that the result names. Change nothing else. A result without `nextAttempt` means that the attempt limit is reached. Report it. |
 | `disabled` | Brain is not enabled for this checkout. | Continue without Brain. Do not enable it unless the user asks. |
 | `denied` | A setting forbids the operation, or Brain cannot verify the checkout. Examples are Hindsight's `disabled` or `writeTools: false` setting, a Hindsight configuration that Brain cannot resolve, an `origin` that no longer matches the enabled repository, and a directory that is not a worktree of the enabled checkout. | Report the `message`. Do not work around the setting. If the message says that the repository changed after the permission was given, call the tool again, so that the request names the current repository. |
-| `unavailable` | Git, the Hindsight configuration file, or the server is missing or does not answer. | Report the `message` and continue. |
+| `unavailable` | Git, the Hindsight configuration file, or the server is missing or does not answer. A directory without a working tree, and a Git older than 2.36, answer `unavailable` too. | Report the `message` and continue. |
 | `conflict` | The state of the bank forbids the save, or a stored document fails verification. For a save, `supersedes` is not exactly the current heads, the listing or the lineage of the topic cannot be verified, or the `attempt` number is not allowed yet. | A refused save stored nothing. Call `list` again and show the user the current heads. A correction against another head needs a new approval. Do not use a document that fails verification. |
 | `invalid` | The input is malformed, or the ID names no record of this project. An ID from another project answers `invalid` too. | Correct the input. |
 
