@@ -41,6 +41,20 @@ const VERIFIED = [
   "skills/statechart/scripts/test/corpus.test.ts",
 ];
 
+// No scan has read these files yet. They resolve and send the Hindsight token,
+// so either shape in them would hold the whole plugin on the next scan. Each
+// is written to hold neither shape and stays that way. VERIFIED means a scan
+// passed the file, so a file moves there only after a scan has read it.
+const WRITTEN_CLEAN = [
+  "skills/brain/scripts/brain-error.mjs",
+  "skills/brain/scripts/brain-store.mjs",
+  "skills/brain/scripts/brain.mjs",
+  "skills/brain/scripts/hindsight-client.mjs",
+  "skills/brain/scripts/hindsight-config.mjs",
+  "skills/brain/scripts/record.mjs",
+  "skills/brain/scripts/repo-scope.mjs",
+];
+
 // A spread of the whole environment, a parameter or variable that defaults to
 // it, or the whole object passed along. Reading one variable by name, or
 // several by destructuring, is what the scanner accepts.
@@ -73,12 +87,18 @@ describe("the shapes the scan verified absent", () => {
   });
 });
 
+function expectNeitherShape(file) {
+  const text = readFileSync(join(root, file), "utf8");
+  expect(offending(text, WHOLE_ENVIRONMENT)).toEqual([]);
+  expect(offending(text, KEY)).toEqual([]);
+}
+
 describe("each file the scan verified", () => {
-  test.each(VERIFIED)("%s reads no whole environment and names nothing key", (file) => {
-    const text = readFileSync(join(root, file), "utf8");
-    expect(offending(text, WHOLE_ENVIRONMENT)).toEqual([]);
-    expect(offending(text, KEY)).toEqual([]);
-  });
+  test.each(VERIFIED)("%s reads no whole environment and names nothing key", expectNeitherShape);
+});
+
+describe("each file written to hold neither shape before a scan reads it", () => {
+  test.each(WRITTEN_CLEAN)("%s reads no whole environment and names nothing key", expectNeitherShape);
 });
 
 // The whole Pi extension is within the files the scanner reads, so moving a

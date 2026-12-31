@@ -91,7 +91,9 @@ export function createWorkspace({ makeDir, apiUrl, bankId = "pstack-brain-test",
     if (origin) git(root, env, "remote", "add", "origin", origin);
     return { root, brain: brainIn(root) };
   };
-  return { home, env, bankId, configure, checkout, brainIn };
+  // What a module gets instead of the environment: a read of one variable by name.
+  const readEnv = (name) => env[name];
+  return { home, env, readEnv, bankId, configure, checkout, brainIn };
 }
 
 // A fixture server, a home, and one enabled checkout of the Acme/Widgets project.
@@ -109,7 +111,7 @@ export async function enabledCheckout({ makeDir, onFinish, origin = ORIGIN, ...o
 export async function seedRecord(fixture, workspace, root, fields, { createdAt, mutate } = {}) {
   const { resolveScope } = await brainModule("repo-scope.mjs");
   const { buildRevision } = await brainModule("record.mjs");
-  const scope = resolveScope({ directory: root, env: workspace.env, home: workspace.home });
+  const scope = resolveScope({ directory: root, readEnv: workspace.readEnv, home: workspace.home });
   const revision = buildRevision(scope, { kind: "note", sources: [], supersedes: [], provenance: null, ...fields });
   const document = { id: revision.id, text: revision.text, tags: scope.tags, metadata: { ...revision.metadata }, createdAt };
   mutate?.(document);

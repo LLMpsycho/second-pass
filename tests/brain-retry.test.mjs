@@ -33,7 +33,7 @@ test("an operation that stays pending is reported as pending, and a rerun sends 
   // A child process waits about 20 s for the operation. Only the store module takes a shorter budget.
   const { save } = await brainModule("brain-store.mjs");
   const first = await save(
-    { directory: root, env: workspace.env, home: workspace.home, pollBudgetMs: 400 },
+    { directory: root, readEnv: workspace.readEnv, home: workspace.home, pollBudgetMs: 400 },
     { ...note, text: "Still in the queue." },
   );
   expect(first).toMatchObject({ status: "pending", attempt: 1 });
