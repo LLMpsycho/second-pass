@@ -123,7 +123,9 @@ export async function list(context, { kind, query } = {}) {
     const text = walk.cutoff === undefined ? { ids: new Set(), complete: true } : await textMatches(session, walk.cutoff, query);
     const matches = (head) =>
       text.ids.has(head.id) || [head.title, head.topic, ...head.sources].some((field) => field.toLowerCase().includes(needle));
-    topics = topics.map((topic) => ({ ...topic, heads: topic.heads.filter(matches) })).filter((topic) => topic.heads.length > 0);
+    // A topic keeps all its heads when one of them matches. One head alone would hide a competing
+    // head and make the topic look resolved.
+    topics = topics.filter((topic) => topic.heads.some(matches));
     search = { query, textSearchComplete: text.complete };
   }
   return {
