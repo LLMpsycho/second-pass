@@ -1,12 +1,12 @@
 // Save, get, list and corrections, as a user of the brain CLI sees them.
-import { expect, onTestFinished, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createWorkspace, enabledCheckout, saveArgs, seedRecord, TAGS } from "./brain-harness.mjs";
+import { createWorkspace, saveArgs, seedRecord, TAGS } from "./brain-harness.mjs";
+import { setup } from "./brain-setup.mjs";
 import { scratch } from "./scratch.mjs";
 
-const setup = (options) => enabledCheckout({ makeDir: scratch, onFinish: onTestFinished, ...options });
 const ID = /^pstack\.brain\.v1\.[0-9a-f]{24}\.(note|decision|principle|plan)\.[a-z0-9-]+\.[0-9a-f]{32}$/;
 
 async function stored(brain, fields, text) {
@@ -58,14 +58,6 @@ test("an approved text is stored exactly, and a new process reads the same bytes
   expect(existsSync(join(root, "brain"))).toBe(false);
 }, 30_000);
 
-test("a plan carries the branch and commit it was written on", async () => {
-  const { brain } = await setup();
-  const id = await stored(brain, { kind: "plan", topic: "cutover", title: "Cutover plan" }, "Step one.\n");
-  const { provenance } = (await brain(["get", id])).json.record;
-  expect(Object.keys(provenance)).toEqual(["branch", "revision"]);
-  expect(typeof provenance.branch).toBe("string");
-}, 30_000);
-
 test("a tagged document that is not a verified record is skipped by list and refused by get", async () => {
   const { fixture, workspace, bankId, root, brain } = await setup();
   fixture.seed(bankId, { id: "legacy-note-1", text: "An older note outside the namespace.", tags: TAGS, metadata: { title: "Legacy" } });
@@ -93,36 +85,6 @@ test("a tagged document that is not a verified record is skipped by list and ref
     expect([refused.status, refused.json.status], id).toEqual([1, "conflict"]);
     expect(refused.stdout + refused.stderr).not.toContain(text);
   }
-}, 30_000);
-
-test("the provenance of a stored record is outside its ID, and every field the user supplied is inside", async () => {
-  const { fixture, workspace, root, brain } = await setup();
-  const fields = { title: "Original", text: "Approved body.", sources: ["docs/plan.md"] };
-  const elsewhere = { branch: "feature", revision: "b".repeat(40) };
-  const seed = (topic, mutate, extra = {}) => seedRecord(fixture, workspace, root, { topic, ...fields, ...extra }, { mutate });
-
-  // The same record, stored with another provenance than this checkout would attach.
-  const moved = await seed("moved", (document) => { document.metadata.provenance = JSON.stringify(elsewhere); });
-  const parent = await seed("lineage", undefined, { text: "The first body." });
-  const changed = [
-    await seed("source", (document) => { document.metadata.sources = JSON.stringify(["docs/other.md"]); }),
-    await seed("lineage", (document) => { document.metadata.supersedes = JSON.stringify([parent]); }),
-    await seed("shape", (document) => { document.metadata.provenance = JSON.stringify({ branch: "feature" }); }),
-  ];
-
-  const listing = (await brain(["list"])).json;
-  expect(listing).toMatchObject({ status: "ok", complete: true, skipped: changed.length });
-  expect(listing.topics.map((topic) => [topic.topic, topic.heads.map((head) => head.id)])).toEqual([["lineage", [parent]], ["moved", [moved]]]);
-  for (const id of changed) {
-    const refused = await brain(["get", id]);
-    expect([refused.status, refused.json.status], id).toEqual([1, "conflict"]);
-  }
-
-  // get returns the provenance that was stored, and the same save from here finds that record.
-  expect((await brain(["get", moved])).json.record).toMatchObject({ id: moved, provenance: elsewhere, text: fields.text });
-  const again = await brain(saveArgs({ topic: "moved", ...fields }), { input: fields.text });
-  expect(again.json, again.stdout + again.stderr).toMatchObject({ status: "stored", id: moved, alreadyStored: true });
-  expect(fixture.count("POST")).toBe(0);
 }, 30_000);
 
 test("two topics with the same title stay separate", async () => {

@@ -5,6 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameS
 import { dirname, join } from "node:path";
 import { startFixture } from "./brain-fixture.mjs";
 import { createWorkspace, git, ORIGIN, saveArgs, TAGS } from "./brain-harness.mjs";
+import { outcome } from "./brain-setup.mjs";
 import { scratch } from "./scratch.mjs";
 
 async function setup() {
@@ -12,8 +13,6 @@ async function setup() {
   onTestFinished(() => fixture.close());
   return { fixture, workspace: createWorkspace({ makeDir: scratch, apiUrl: fixture.url }) };
 }
-
-const outcome = (result) => [result.status, result.json?.status];
 
 async function enable(brain, ...args) {
   const result = await brain(["enable", ...args]);

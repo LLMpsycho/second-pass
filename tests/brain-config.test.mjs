@@ -4,12 +4,10 @@ import { expect, onTestFinished, test } from "bun:test";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startFixture } from "./brain-fixture.mjs";
-import { enabledCheckout, saveArgs } from "./brain-harness.mjs";
-import { scratch } from "./scratch.mjs";
+import { saveArgs } from "./brain-harness.mjs";
+import { outcome, setup } from "./brain-setup.mjs";
 
-const setup = (options) => enabledCheckout({ makeDir: scratch, onFinish: onTestFinished, ...options });
 const save = (brain, topic = "config") => brain(saveArgs({ topic, title: "Config" }), { input: "Body." });
-const outcome = (result) => [result.status, result.json?.status];
 
 test("a missing configuration file is unavailable", async () => {
   const { fixture, workspace, brain } = await setup();

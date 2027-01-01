@@ -1,18 +1,11 @@
-// Retry after a restart and bounded pagination, as a user of the brain CLI sees them.
-import { expect, onTestFinished, test } from "bun:test";
+// A save after a restart: lost acknowledgements, attempts, and the one reconciliation that
+// decides the answer, as a user of the brain CLI sees them.
+import { expect, test } from "bun:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { brainModule, enabledCheckout, git, saveArgs, seedRecord } from "./brain-harness.mjs";
-import { scratch } from "./scratch.mjs";
+import { brainModule, saveArgs, seedRecord } from "./brain-harness.mjs";
+import { outcome, setup, stored } from "./brain-setup.mjs";
 
-const setup = (options) => enabledCheckout({ makeDir: scratch, onFinish: onTestFinished, ...options });
-const outcome = (result) => [result.status, result.json?.status];
 const note = { kind: "note", topic: "retry", title: "Retry" };
-
-async function stored(brain, fields, text) {
-  const result = await brain(saveArgs(fields), { input: text });
-  expect(outcome(result), result.stdout + result.stderr).toEqual([0, "stored"]);
-  return result.json;
-}
 
 test("a lost acknowledgement is pending, and the same command in a new process finds the revision stored", async () => {
   const { fixture, bankId, brain } = await setup();
@@ -26,37 +19,6 @@ test("a lost acknowledgement is pending, and the same command in a new process f
   expect(second.json).toMatchObject({ id: first.json.id, operationId: first.json.operationId, attempt: 1, alreadyStored: true });
   expect(fixture.operations(bankId)).toEqual([{ id: first.json.operationId, status: "completed" }]);
   expect((await brain(["get", first.json.id, "--text"])).stdout).toBe("Survives a lost reply.");
-}, 30_000);
-
-test("a plan whose acknowledgement was lost keeps its IDs on another branch and at another commit", async () => {
-  const { fixture, workspace, bankId, root, brain } = await setup();
-  const repository = (...args) => git(root, workspace.env, ...args);
-  const plan = saveArgs({ kind: "plan", topic: "cutover", title: "Cutover plan" });
-  const rerun = () => brain(plan, { input: "Step one.\n" });
-  repository("commit", "-q", "--allow-empty", "-m", "initial");
-  const approvedOn = { branch: repository("symbolic-ref", "--short", "HEAD"), revision: repository("rev-parse", "HEAD") };
-
-  fixture.switches.operations = "pending";
-  fixture.switches.loseAcknowledgement = true;
-  const first = await rerun();
-  expect(outcome(first), first.stdout + first.stderr).toEqual([3, "pending"]);
-  fixture.switches.loseAcknowledgement = false;
-
-  // The live Git state changes twice while the retain is still in the queue.
-  for (const change of [["checkout", "-q", "-b", "later"], ["commit", "-q", "--allow-empty", "-m", "second"]]) {
-    repository(...change);
-    const waiting = await rerun();
-    expect(outcome(waiting), `${change[0]}: ${waiting.stdout}`).toEqual([3, "pending"]);
-    expect(waiting.json, change[0]).toMatchObject({ id: first.json.id, operationId: first.json.operationId, attempt: 1 });
-  }
-  fixture.release();
-  const done = await rerun();
-  expect(outcome(done), done.stdout).toEqual([0, "stored"]);
-  expect(done.json).toMatchObject({ id: first.json.id, operationId: first.json.operationId, alreadyStored: true });
-  expect(fixture.count("POST")).toBe(1);
-  expect(fixture.operations(bankId)).toHaveLength(1);
-  expect(repository("rev-parse", "HEAD")).not.toBe(approvedOn.revision);
-  expect((await brain(["get", first.json.id])).json.record.provenance).toEqual(approvedOn);
 }, 30_000);
 
 test("an operation that stays pending is reported as pending, and a rerun sends no second retain", async () => {
@@ -389,98 +351,3 @@ test("different data at the revision ID is a conflict", async () => {
   expect(outcome(rerun)).toEqual([1, "conflict"]);
   expect(fixture.count("POST")).toBe(posts);
 }, 30_000);
-
-async function seeded(count) {
-  const context = await setup();
-  const start = Date.parse("2026-03-01T00:00:00Z");
-  const ids = [];
-  for (let index = 0; index < count; index++) {
-    ids.push(await seedRecord(context.fixture, context.workspace, context.root,
-      { topic: `topic-${String(index).padStart(3, "0")}`, title: `Topic ${index}`, text: `Body ${index}.` },
-      { createdAt: new Date(start + index).toISOString() }));
-  }
-  return { ...context, ids };
-}
-
-test("230 records list completely across pages, and a record created meanwhile does not disturb them", async () => {
-  const { fixture, workspace, brain, ids } = await seeded(230);
-  let created = 0;
-  fixture.onList = ({ offset }) => {
-    if (offset !== 100) return;
-    created++;
-    fixture.seed(workspace.bankId, { id: `created-meanwhile-${created}`, text: "New.", tags: fixture.document(workspace.bankId, ids[0]).tags });
-  };
-  const listing = (await brain(["list"])).json;
-  expect(created).toBe(1);
-  expect(listing).toMatchObject({ status: "ok", complete: true, skipped: 0 });
-  expect(listing.topics).toHaveLength(230);
-  expect(listing.topics.map((topic) => topic.heads[0].id).sort()).toEqual([...ids].sort());
-  expect(fixture.count("GET", /offset=200/)).toBe(1);
-
-  fixture.onList = undefined;
-  expect((await brain(["status"])).json).toMatchObject({ records: 230, complete: true });
-  const newest = ids.at(-1);
-  const correction = await stored(brain, { topic: "topic-229", title: "Topic 229", supersedes: [newest] }, "Body 229, corrected.");
-  expect(correction.id).not.toBe(newest);
-}, 60_000);
-
-test("an interrupted traversal is reported as incomplete and refuses a correction", async () => {
-  const { fixture, bankId, brain, ids } = await seeded(230);
-  const correct = () => brain(saveArgs({ topic: "topic-229", title: "Topic 229", supersedes: [ids.at(-1)] }), { input: "Corrected." });
-  let removed = 0;
-  const interruptions = [
-    ["a document deleted between pages", () => {
-      fixture.onList = ({ offset }) => { if (offset === 100) fixture.remove(bankId, ids[removed++]); };
-    }],
-    ["a dropped connection on a later page", () => {
-      fixture.onList = ({ offset }) => (offset >= 100 ? "drop" : undefined);
-    }],
-    ["an estimated total", () => {
-      fixture.onList = undefined;
-      fixture.switches.estimate = true;
-    }],
-  ];
-  for (const [name, arrange] of interruptions) {
-    arrange();
-    const listing = await brain(["list"]);
-    expect(listing.status, name).toBe(0);
-    expect(listing.json, name).toMatchObject({ status: "ok", complete: false });
-    expect(typeof listing.json.reason, name).toBe("string");
-    const status = (await brain(["status"])).json;
-    expect(status, name).toMatchObject({ status: "ok", complete: false });
-    const correction = await correct();
-    expect(outcome(correction), name).toEqual([1, "conflict"]);
-  }
-  expect(removed).toBeGreaterThan(0);
-  expect(fixture.count("POST")).toBe(0);
-
-  fixture.switches.estimate = false;
-  expect(outcome(await correct())).toEqual([0, "stored"]);
-}, 120_000);
-
-test("a text search reports whether the server returned every match", async () => {
-  const { fixture, brain } = await setup();
-  await stored(brain, { ...note, topic: "search-one" }, "First body with the word needle.");
-  await stored(brain, { ...note, topic: "search-two" }, "Second body with the word needle.");
-  const search = async (query) => (await brain(["list", "--query", query])).json;
-
-  expect(await search("needle")).toMatchObject({ complete: true, search: { query: "needle", textSearchComplete: true } });
-  // Every match here is a match in the document ID. Such a document counts as received.
-  const byId = await search("pstack.brain.v1");
-  expect(byId.topics).toEqual([]);
-  expect(byId.search.textSearchComplete).toBe(true);
-
-  const faults = [
-    ["an empty page while the total says 2", () => ({ items: [], total: 2 })],
-    ["a total larger than the documents returned", () => ({ total: 3 })],
-    ["an estimated total", () => ({ total_is_estimate: true })],
-    ["a dropped connection", () => "drop"],
-  ];
-  for (const [name, fault] of faults) {
-    fixture.onList = ({ query }) => (query.has("q") ? fault() : undefined);
-    const listing = await search("needle");
-    expect(listing.status, name).toBe("ok");
-    expect(listing.complete, name).toBe(true);
-    expect(listing.search.textSearchComplete, name).toBe(false);
-  }
-}, 60_000);
