@@ -1,12 +1,11 @@
 // The brain store as native OpenCode tools. Each call resolves the checkout of its own session,
 // asks OpenCode for the read or the write permission on that repository, and only then lets the
 // store contact Hindsight. A refused permission ends the call: nothing here reaches the store by
-// another route. Enabling Brain stays an operator command of the brain CLI, so no tool does it.
+// another route. Turning Brain on or off stays an operator command of the brain CLI, so no tool does it.
 import { homedir } from "node:os";
 import { BrainError, contain } from "../skills/brain/scripts/brain-error.mjs";
-import { get, list, save, status } from "../skills/brain/scripts/brain-store.mjs";
+import { get, list, resolveAccess, save, status } from "../skills/brain/scripts/brain-store.mjs";
 import { KINDS } from "../skills/brain/scripts/record.mjs";
-import { resolveScope } from "../skills/brain/scripts/repo-scope.mjs";
 
 const READ = "pstack_brain_read";
 const WRITE = "pstack_brain_write";
@@ -21,10 +20,10 @@ const TOOLS = [
     permission: READ,
     run: status,
     description:
-      "Report whether Brain is enabled for the Git checkout of this session, and for which repository, project and " +
+      "Report whether Brain is on for the Git checkout of this session, and for which repository, project and " +
       "Hindsight bank. Brain is the project memory of pstack: approved notes, decisions, principles and plans, stored as " +
-      "immutable records. This tool changes nothing. The status `disabled` means the operator has not enabled Brain for " +
-      "this checkout. Only the operator can enable it, so continue without Brain.",
+      "immutable records. This tool changes nothing. The status `disabled` means that Brain is off for this checkout, " +
+      "and the message says why. Only the operator can change that, so continue without Brain.",
     input: schema({}),
   },
   {
@@ -117,9 +116,9 @@ export function brainTools(ctx, { readEnv = (name) => process.env[name], home = 
     // The store refuses a remote workspace by itself. Its checkout cannot be verified from here,
     // so there is no repository to ask a permission for.
     if (store.remote) return contained(() => tool.run(store, input));
-    // Local work only: Git and the operator's settings. A checkout that is not enabled ends the
-    // call here, before a permission request.
-    const { repo, root } = await contained(() => resolveScope(store));
+    // Local work only: Git, the operator's settings and the Hindsight configuration. A checkout
+    // where Brain is off ends the call here, so nobody is asked about a tool that cannot run.
+    const { repo, root } = await contained(() => resolveAccess(store).scope);
     // The request shows every input field except the text, which can be 200 kB.
     const { text, ...shown } = input;
     await ctx.permission.assert({

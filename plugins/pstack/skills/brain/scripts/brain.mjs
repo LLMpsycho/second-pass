@@ -6,13 +6,16 @@ import { parseArgs } from "node:util";
 import { contain, invalid } from "./brain-error.mjs";
 import { get, list, save, status } from "./brain-store.mjs";
 import { MAX_TEXT_BYTES } from "./record.mjs";
-import { disableScope, enableScope } from "./repo-scope.mjs";
+import { disableScope, enableScope, setDefault } from "./repo-scope.mjs";
 
 const USAGE = `Usage: node brain.mjs <command>     (run it inside the project checkout)
 
-  status                              report whether Brain is enabled here, and for which project
-  enable [--repo <repo>]              operator: allow Brain for this checkout
-  disable                             operator: remove that permission
+Brain is on by default in a checkout whose origin names one GitHub repository.
+
+  status                              report whether Brain is on here, and for which project
+  disable [--default]                 operator: turn Brain off for this checkout
+  enable [--repo <repo> | --default]  operator: turn Brain on for this checkout
+                                      --default sets every checkout without a setting of its own
   list [--kind <kind>] [--query <text>]
   get <id> [--text]                   --text prints only the exact stored text
   save --kind <kind> --topic <topic> --title <title> [--source <pointer>]... [--supersedes <id>]...
@@ -43,20 +46,29 @@ async function readText() {
   }
 }
 
+function changeDefault(context, enabled) {
+  setDefault(context, enabled);
+  return { status: "ok", default: enabled ? "on" : "off" };
+}
+
 const COMMANDS = {
   status: { options: {}, positionals: 0, run: (context) => status(context) },
   enable: {
-    options: { repo: { type: "string" } },
+    options: { repo: { type: "string" }, default: { type: "boolean" } },
     positionals: 0,
     run: (context, { values }) => {
+      if (values.default && values.repo !== undefined) throw new UsageError("enable takes --repo or --default, not both.");
+      if (values.default) return changeDefault(context, true);
       const { root, repo, project, tags } = enableScope({ ...context, repo: values.repo });
       return { status: "ok", enabled: true, root, repo, project, tags };
     },
   },
   disable: {
-    options: {},
+    options: { default: { type: "boolean" } },
     positionals: 0,
-    run: (context) => ({ status: "ok", enabled: false, ...disableScope(context) }),
+    run: (context, { values }) => values.default
+      ? changeDefault(context, false)
+      : { status: "ok", enabled: false, ...disableScope(context) },
   },
   list: {
     options: { kind: { type: "string" }, query: { type: "string" } },

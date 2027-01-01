@@ -16,7 +16,7 @@ test.each([
   ["ruminate", ["Wait for approval. Save only approved, sanitized records"]],
   ["meditate", ["Wait for approval before you save a record or edit a skill."]],
   ["brain-review", ["do not save or correct a record"]],
-  ["poteto-mode", ["Never enable Brain or save to it at startup."]],
+  ["poteto-mode", ["Never save at startup, or turn Brain on or off unasked."]],
 ])("the %s skill states when a record may be saved", (name, rules) => {
   const text = skill(name);
   for (const rule of rules) expect(text).toContain(rule);

@@ -71,16 +71,13 @@ async function stage({ packageDir, root, work, env, evidence, runCommand, modelT
     writeFileSync(join(evidence, `${label}.stderr`), result.stderr);
     return result;
   };
-  // A Git checkout that the operator enabled for Brain. Returns the repository it is bound to.
-  const enableCheckout = async (label, directory, origin) => {
+  // A Git checkout without a Brain setting, where Brain is on by default.
+  const addCheckout = async (label, directory, origin) => {
     mkdirSync(directory, { recursive: true });
     for (const args of [["init", "-q"], ["remote", "add", "origin", origin]]) {
       const git = await runCommand(`${label}-git-${args[0]}`, ["git", ...args], { cwd: directory });
       assert.equal(git.code, 0, git.stderr);
     }
-    const enabled = await brain(`${label}-enable`, directory, ["enable"]);
-    assert.equal(enabled.status, 0, enabled.stdout + enabled.stderr);
-    return enabled.json.repo;
   };
   // One OpenCode run whose model makes `calls`. Returns the parsed answer of each brain tool.
   const answers = async (label, cwd, calls, reply) => {
@@ -96,9 +93,10 @@ async function stage({ packageDir, root, work, env, evidence, runCommand, modelT
   };
 
   // Idle turn. The model answers without a tool call. Neither OpenCode nor the plugin makes a
-  // Brain request by itself, before or after the operator enables the checkout.
+  // Brain request by itself, although Brain is on.
   if (fixture) assert.deepEqual(fixture.requests, [], "an earlier stage contacted the Hindsight server");
-  const repo = await enableCheckout("brain-first", work, "git@github.com:pstack-smoke/First.git");
+  const repo = "github.com/pstack-smoke/first";
+  await addCheckout("brain-first", work, "git@github.com:pstack-smoke/First.git");
   await answers("brain-idle", work, []);
   if (fixture) assert.deepEqual(fixture.requests, [], "a turn without a brain tool call contacted the Hindsight server");
   assert.equal(await records("brain-idle-status", work), 0, "an idle turn left a record");
@@ -140,7 +138,7 @@ async function stage({ packageDir, root, work, env, evidence, runCommand, modelT
   proved.push("a save call stored the exact text, and a fresh CLI process and a fresh session read it back");
 
   // A second project on the same bank cannot list or read it.
-  await enableCheckout("brain-second", second, "https://github.com/pstack-smoke/second.git");
+  await addCheckout("brain-second", second, "https://github.com/pstack-smoke/second.git");
   const [foreignList, foreignGet] = await answers("brain-second", second, [list, get(saved.id)]);
   assert.deepEqual([foreignList.status, foreignList.topics], ["ok", []], JSON.stringify(foreignList));
   assert.equal(foreignGet.status, "invalid", JSON.stringify(foreignGet));
@@ -191,6 +189,17 @@ async function stage({ packageDir, root, work, env, evidence, runCommand, modelT
   assert.equal(fixture?.count("POST", RETAIN), retained, "a denied save reached the Hindsight server");
   assert.equal(await records("brain-deny-after", work), stored, "a denied save became a record");
   proved.push(`a write denial, for every resource and for this repository alone,${fixture ? " sent no retain request and" : ""} left no new record`);
+
+  // The operator's `disable` ends a call before the server, and `enable` allows it again.
+  const contacted = fixture?.requests.length;
+  for (const [command, expected] of [["disable", "disabled"], ["enable", "ok"]]) {
+    const changed = await brain(`brain-${command}`, work, [command]);
+    assert.equal(changed.status, 0, changed.stdout + changed.stderr);
+    if (fixture) assert.equal(fixture.requests.length, contacted, `${command} contacted the Hindsight server`);
+    const [answer] = await answers(`brain-${command}-list`, work, [list]);
+    assert.equal(answer.status, expected, JSON.stringify(answer));
+  }
+  proved.push("Brain was on without a command, disable turned it off, and enable turned it on again");
 
   // A server that cannot be reached is an answer for the model, and the turn still ends.
   configure(await closedUrl());

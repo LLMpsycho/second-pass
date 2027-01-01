@@ -9,7 +9,7 @@ import { openCodeModelNamesSection, validateOpenCodePackage } from "../tools/har
 import { roleSkills } from "../tools/harnesses/shared.mjs";
 import { loadModels } from "../tools/models.mjs";
 import { RUNTIMES } from "../tools/runtimes.mjs";
-import { ORIGIN, enabledCheckout } from "./brain-harness.mjs";
+import { ORIGIN, enabledCheckout, git } from "./brain-harness.mjs";
 import { sheetCasesFor, writeSheet } from "./session-hook-sheets.mjs";
 import { scratch } from "./scratch.mjs";
 
@@ -156,12 +156,35 @@ test("refuses a remote workspace without a permission request or an HTTP request
   expect(hosted.fixture.requests).toEqual([]);
 }, 30_000);
 
-test("reports a checkout that is not enabled as disabled, without a permission request or an HTTP request", async () => {
-  const { fixture, asked, call, addCheckout } = await brainSetup();
-  await addCheckout("plain", "https://github.com/Acme/Plain", { enable: false });
+test("reports a checkout that the operator turned off as disabled, without a permission request or an HTTP request", async () => {
+  const { fixture, workspace, asked, call, addCheckout } = await brainSetup();
+  const plain = await addCheckout("plain", "https://github.com/Acme/Plain", { enable: false });
+  expect((await workspace.brainIn(plain)(["disable"])).status).toBe(0);
   for (const [name, input] of EVERY_BRAIN_TOOL) expect(await call(name, input, "plain")).toMatchObject({ status: "disabled" });
   expect(asked).toEqual([]);
   expect(fixture.requests).toEqual([]);
+}, 30_000);
+
+test("a checkout that nobody enabled asks for the permission and works, and asks nothing when Hindsight is not configured", async () => {
+  const { fixture, workspace, asked, call, addCheckout } = await brainSetup();
+  const root = await addCheckout("plain", "https://github.com/Acme/Plain", { enable: false });
+  expect(await call("pstack_brain_status", {}, "plain")).toMatchObject({ status: "ok", enabledBy: "default", repo: "github.com/acme/plain" });
+  expect(asked.map((request) => request.resources)).toEqual([["github.com/acme/plain"]]);
+
+  asked.length = 0;
+  fixture.requests.length = 0;
+  rmSync(workspace.env.HINDSIGHT_CONFIG);
+  for (const [name, input] of EVERY_BRAIN_TOOL) expect(await call(name, input, "plain")).toMatchObject({ status: "disabled" });
+  expect(asked).toEqual([]);
+  expect(fixture.requests).toEqual([]);
+  expect(existsSync(workspace.settingsFile(root))).toBe(false);
+}, 30_000);
+
+test("refuses a checkout that nobody enabled when its origin changes while the permission request waits", async () => {
+  const setup = await brainSetup();
+  const root = await setup.addCheckout("plain", "https://github.com/Acme/Plain", { enable: false });
+  const pointAt = (name) => async () => { git(root, setup.workspace.env, "remote", "set-url", "origin", `https://github.com/Acme/${name}`); };
+  await changeWhileAsking(setup, "plain", { restore: pointAt("Plain"), change: pointAt("Widgets"), repo: "github.com/acme/plain", status: "denied" });
 }, 30_000);
 
 test("asks for the read or the write permission on the repository before the first HTTP request of a call", async () => {
@@ -249,7 +272,8 @@ test("a cancelled call and a server that cannot be reached are results, not exce
 
 test("an unexpected failure of the store is a result that names only the error class", async () => {
   const { workspace, root } = await brainSetup();
-  const failingAt = (failing) => {
+  // The variable `failing` breaks once `broken` says so.
+  const failingAt = (failing, broken = () => true) => {
     const asked = [];
     const tools = brainTools({
       session: { get: async () => ({ location: { directory: root } }) },
@@ -257,7 +281,7 @@ test("an unexpected failure of the store is a result that names only the error c
     }, {
       home: workspace.home,
       readEnv: (name) => {
-        if (name === failing) throw new RangeError("token-value-123");
+        if (name === failing && broken(asked)) throw new RangeError("token-value-123");
         return workspace.readEnv(name);
       },
     });
@@ -270,14 +294,18 @@ test("an unexpected failure of the store is a result that names only the error c
   };
   const unexpected = { status: "unavailable", message: "Unexpected failure (RangeError)." };
 
-  // Before the permission request: the scope reads this variable.
-  const early = failingAt("XDG_CONFIG_HOME");
-  for (const [name, input] of EVERY_BRAIN_TOOL) expect(await early.call(name, input)).toEqual(unexpected);
-  expect(early.asked).toEqual([]);
+  // Before the permission request: the setting and the Hindsight configuration are local reads.
+  for (const variable of ["XDG_CONFIG_HOME", "HINDSIGHT_CONFIG"]) {
+    const early = failingAt(variable);
+    for (const [name, input] of EVERY_BRAIN_TOOL) expect(await early.call(name, input)).toEqual(unexpected);
+    expect(early.asked).toEqual([]);
+  }
 
-  // After it: only the store reads the Hindsight configuration.
-  const late = failingAt("HINDSIGHT_CONFIG");
+  // After it: the store reads both again.
+  let answered = 0;
+  const late = failingAt("HINDSIGHT_CONFIG", (asked) => asked.length > answered);
   expect(await late.call("pstack_brain_list", {})).toEqual(unexpected);
+  answered = 1;
   expect(await late.call("pstack_brain_save", NOTE)).toEqual(unexpected);
   expect(late.asked).toHaveLength(2);
 }, 30_000);

@@ -18,7 +18,7 @@ Find each skill's instructions in the [skills tree](../plugins/pstack/skills/).
 | `/interrogate` | have three different models try to break a diff |
 | `/automate-me` | draft your own personal -mode skill from recent transcripts |
 | `/reflect` | propose skill edits or Brainmaxxing records from the current session |
-| `/brain` | enable the project brain, then find, save, or correct a record in the Hindsight bank |
+| `/brain` | find, save, or correct a project record in the Hindsight bank, or turn the brain off or on |
 | `/meditate` | audit the project's Brainmaxxing records and project skills for stale or contradictory guidance |
 | `/ruminate` | find recurring project lessons in past sessions within an explicit scope |
 | `/brain-plan` | plan a change in phases using verified project decisions and principles, and save the plan when you approve |
