@@ -81,10 +81,11 @@ const TOOLS = [
       attempt: { type: "integer", description: "Leave it out, unless an earlier save of the same input answered `failed`. Then pass its `nextAttempt`." },
       provenance: {
         type: "boolean",
-        description: "Attach the current branch and commit. Set it for evidence that holds only for this branch or " +
-          "worktree, such as a finding about code that is not merged. A plan always carries them. A record that " +
-          "is already stored keeps the branch and commit of its first save, and one stored without them answers " +
-          "`conflict` when a save asks for them.",
+        description: "Attach the branch and commit of the checkout at the time of the save. Set it for evidence that " +
+          "holds only for this branch or worktree, such as a finding about code that is not merged. It records where " +
+          "the save ran: name the commit that the evidence is about in `sources`. A plan always carries them. A " +
+          "record that is already stored keeps the branch and commit of its first save, and one stored without them " +
+          "answers `conflict` when a save asks for them.",
       },
     }, ["kind", "topic", "title", "text"]),
   },
