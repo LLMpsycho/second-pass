@@ -287,7 +287,7 @@ export function enableScope({ directory, readEnv, home, repo }) {
     entry = { repo, binding: "explicit", origin: origin.digest };
   }
   writeSetting(path, { schemaVersion: 1, root, ...entry });
-  return scopeOf(checkout, entry.repo, "checkout");
+  return { ...scopeOf(checkout, entry.repo, "checkout"), settings: path };
 }
 
 export function disableScope({ directory, readEnv, home }) {

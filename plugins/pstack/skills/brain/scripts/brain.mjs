@@ -56,8 +56,8 @@ const COMMANDS = {
     run: (context, { values }) => {
       if (values.default && values.repo !== undefined) throw new UsageError("enable takes --repo or --default, not both.");
       if (values.default) return changeDefault(context, true);
-      const { root, repo, project, tags } = enableScope({ ...context, repo: values.repo });
-      return { status: "ok", enabled: true, root, repo, project, tags };
+      const { root, repo, project, tags, settings } = enableScope({ ...context, repo: values.repo });
+      return { status: "ok", enabled: true, root, repo, project, tags, settings };
     },
   },
   disable: {

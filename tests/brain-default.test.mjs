@@ -30,7 +30,9 @@ test("disable turns one checkout off without a request, and enable turns it on a
   expect((await other.brain(["status"])).json).toMatchObject({ status: "ok", enabledBy: "default" });
 
   fixture.requests.length = 0;
-  expect(await enable(brain)).toMatchObject({ enabled: true, repo: "github.com/acme/widgets", project: "widgets", tags: TAGS });
+  expect(await enable(brain)).toMatchObject({
+    enabled: true, repo: "github.com/acme/widgets", project: "widgets", tags: TAGS, settings: workspace.settingsFile(root),
+  });
   expect(fixture.requests).toEqual([]);
   expect((await brain(["status"])).json).toMatchObject({ status: "ok", enabled: true, enabledBy: "checkout" });
 
