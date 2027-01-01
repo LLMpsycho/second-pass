@@ -1,6 +1,6 @@
 // The one error type of the brain store, and its five codes:
 //
-//   disabled     Brain is not enabled for this checkout.
+//   disabled     Brain is off for this checkout.
 //   denied       A trusted setting forbids the operation, or the scope cannot be verified.
 //   unavailable  A prerequisite is missing or unreachable.
 //   invalid      The caller's input is malformed, or names no record of this project.

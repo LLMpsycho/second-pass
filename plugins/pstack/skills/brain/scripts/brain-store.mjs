@@ -2,7 +2,7 @@
 // { directory, readEnv, home, fetch, signal, remote, approved } plus its own input, and throws BrainError.
 // `readEnv(name)` returns one environment variable. No module here takes the whole environment.
 import { setTimeout as sleep } from "node:timers/promises";
-import { conflict, denied, invalid, unavailable } from "./brain-error.mjs";
+import { BrainError, conflict, denied, disabled, invalid, unavailable } from "./brain-error.mjs";
 import { cancelled, createClient, matchedText } from "./hindsight-client.mjs";
 import { resolveConnection } from "./hindsight-config.mjs";
 import {
@@ -15,9 +15,22 @@ const MAX_PAGES = 20;
 const MAX_ATTEMPT = 20;
 const POLL_BUDGET_MS = 20_000;
 
+// Everything that decides whether Brain runs here, without a network request. Without an
+// operator's choice, Brain is on only where it can work. So a missing or refused Hindsight
+// configuration then means off, and is an error only for an operator who chose Brain here.
+export function resolveAccess(context) {
+  const scope = resolveScope(context);
+  try {
+    return { scope, connection: resolveConnection({ readEnv: context.readEnv, home: context.home, checkoutRoot: scope.root, worktree: scope.worktree }) };
+  } catch (error) {
+    if (scope.enabledBy === "default" && error instanceof BrainError) throw disabled(`Brain is off here. ${error.message}`);
+    throw error;
+  }
+}
+
 function open(context) {
   if (context.remote) throw denied("Brain does not run in a remote workspace, because its checkout cannot be verified.");
-  const scope = resolveScope(context);
+  const { scope, connection } = resolveAccess(context);
   // A front end that asked for a permission passes `approved`, the repository and the checkout
   // root that the request named. The wait for the answer can be long. A checkout that leads to
   // another repository by now gets no connection: the permission was not given for it.
@@ -25,7 +38,6 @@ function open(context) {
   if (approved && (approved.repo !== scope.repo || approved.root !== scope.root)) {
     throw denied("The repository of this checkout changed after the permission was given. Nothing was read or written.");
   }
-  const connection = resolveConnection({ readEnv: context.readEnv, home: context.home, checkoutRoot: scope.root, worktree: scope.worktree });
   return { scope, connection, client: createClient(connection, { fetch: context.fetch, signal: context.signal }) };
 }
 
@@ -108,6 +120,7 @@ export async function status(context) {
   return {
     status: "ok",
     enabled: true,
+    enabledBy: scope.enabledBy,
     repo: scope.repo,
     project: scope.project,
     tags: scope.tags,
