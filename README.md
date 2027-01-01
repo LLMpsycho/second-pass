@@ -4,7 +4,7 @@ second-pass is [pstack-claude](https://github.com/michael-denyer/pstack-claude) 
 
 - **`/improve`** finds what is worth changing in a codebase that already works. It picks where to look from evidence, tries to disprove each idea, and keeps only the changes it can prove.
 - **[Empirical research](#empirical-research)** tests whether a specific proposal is worth adopting.
-- **[Brainmaxxing](#brainmaxxing)** keeps verified project knowledge in a Markdown vault that pstack can consult across sessions.
+- **[Brainmaxxing](#brainmaxxing)** keeps verified project knowledge as immutable records in your Hindsight bank, which pstack can consult across sessions.
 - **Droid support** installs the plugin on Factory's Droid with `droid plugin`.
 
 The plugin it installs is still named `pstack`, so every pstack command works as before.
@@ -29,24 +29,32 @@ Use `/improve` when you want pstack to find what is worth changing. On OpenCode,
 
 ## Brainmaxxing
 
-Use [Brainmaxxing](https://github.com/poteto/brainmaxxing) to carry verified project decisions, design rules, and codebase gotchas into future sessions.
+Use [Brainmaxxing](https://github.com/poteto/brainmaxxing) to carry verified project decisions, design rules, and codebase gotchas into future sessions. pstack saves each one as an immutable record in your self-hosted [Hindsight](https://hindsight.ai/oss/) bank, so every enabled checkout of the repository reads the same records.
 
-1. From your Git worktree, ask pstack to **enable the brain for this project**. On OpenCode, use `@pstack-brain enable the brain for this project`. On Claude Code, use `/pstack:brain enable the brain for this project`.
-2. pstack creates `brain/index.md`. If you already use an Obsidian vault at `brain/`, pstack adds its own section and preserves your index text.
-3. Ask pstack to remember a verified fact, such as which package smoke test to run before release. Notes are ordinary Markdown files, for example `brain/decisions/plugin-packaging.md`. Poteto mode and `/recall` can find the note in a later session.
+1. Set up your Hindsight configuration. pstack reads the file that `HINDSIGHT_CONFIG` names, or `~/.hindsight/coding-agent.json`. The file needs `"serverMode": "self-hosted"`, a top-level `apiUrl`, and a fixed `bankId`.
+2. From your Git checkout, ask pstack to **enable the brain for this project**. On OpenCode, use `@pstack-brain enable the brain for this project`. On Claude Code, use `/pstack:brain enable the brain for this project`. pstack records the checkout in its own settings file under `${XDG_CONFIG_HOME:-~/.config}/pstack/brain-checkouts/`. If the session has no shell tool, pstack gives you the command to run.
+3. Ask pstack to remember a verified fact, such as which package smoke test to run before release. pstack saves a record only when you ask it to save that exact text, or when you approve the text it proposes. Poteto mode and `/recall` can find the record in a later session.
 
 | Skill | Use it to |
 | --- | --- |
-| `/brain` | Enable the vault, find or save a note, or refresh the index. |
-| `/reflect` | Propose durable notes from the current session. |
+| `/brain` | Enable the brain, find a record, save one, or correct one. |
+| `/reflect` | Propose durable records from the current session. |
 | `/ruminate` | Find recurring lessons in a bounded set of past sessions from this worktree. |
-| `/meditate` | Check for stale or duplicate notes and conflicts with project guidance. |
-| `/brain-plan` | Save a phased plan grounded in the project's verified decisions. |
+| `/meditate` | Check for stale or duplicate records and conflicts with project guidance. |
+| `/brain-plan` | Write a phased plan grounded in the project's verified decisions, and save it when you approve. |
 | `/brain-review` | Review a diff or plan against those decisions and current code. |
 
-Reflection, history review, and vault audits propose changes for approval. The vault stays in the worktree unless you choose to track the files in Git. It needs Git and Node. Obsidian is optional. `/ruminate` reports when it cannot verify the runtime's session history.
+A record is a note, a decision, a principle, or a plan, and it never changes. To correct one, pstack saves a new revision that supersedes it, and nothing is deleted. Reflection, history review, and audits propose records and corrections for your approval. pstack treats a record as evidence, so current source and project instructions win. It does not save secrets, personal data, customer data, or raw transcripts.
 
-Claude Code refreshes the index after supported note edits. OpenCode does the same when it can verify an absolute local edit path. If you edit, move, or delete notes outside those tools, ask `/brain` to refresh the index.
+Enabling applies to one checkout. A linked worktree that Git registered with `git worktree add` uses the setting of its main checkout. A moved or renamed clone must be enabled again, and it then reads the same records. A fork has its own records. A checkout without a single GitHub `origin` needs a repository name such as `github.com/owner/name`, which pstack passes as `enable --repo <repo>`. To turn Brainmaxxing off for a checkout, ask pstack to disable the brain. The records stay in the bank.
+
+Brainmaxxing needs Git 2.36 or later, Node, and the Hindsight configuration from step 1. Leave Hindsight's operation retention at its default, which keeps every operation record: pstack reads those records to decide whether a retry of a save may send. A token is optional. pstack takes it from `apiToken`, then from the variable that `apiTokenEnv` names, then from `HINDSIGHT_API_TOKEN`. pstack honors Hindsight's `disabled` and `writeTools: false` settings. It refuses a configuration that it cannot resolve: dynamic bank routing, an opt-in policy, custom auth headers or commands, and per-harness, per-path, or per-bank overrides of the connection or the access. When Brainmaxxing cannot read or save, pstack reports that and continues the task. It never writes a file in place of a record. `/ruminate` reports when it cannot verify the runtime's session history.
+
+Three tags scope a project's records inside the bank: `project:<name>`, `repo:<host>/<owner>/<name>`, and `pstack:brain`. The tags limit what Brainmaxxing reads. They are not access control. Hindsight's global recall, its generated pages, and anyone with direct access to the bank can still reach a record.
+
+On OpenCode, pstack reads and saves through native tools with separate permissions, `pstack_brain_read` and `pstack_brain_write`. After a denial it stops, and it does not use the command line in place of the tool. On other runtimes, pstack runs the [brain CLI](plugins/pstack/skills/brain/scripts/brain.mjs) with Node.
+
+pstack no longer reads or writes a `brain/` directory. A vault from an earlier release stays as it is, and this release does not import it.
 
 ## Built for Claude Code
 

@@ -402,6 +402,7 @@ jobs:
             ':(glob)tools/**/*.mjs' \
             'plugins/pstack/opencode/*.js' \
             'plugins/pstack/omp/*.mjs' \
+            'plugins/pstack/skills/brain/scripts/*.mjs' \
             'plugins/pstack/skills/poteto-mode/scripts/*.mjs' |
             xargs -0 -n1 node --check
 

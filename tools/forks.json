@@ -56,7 +56,7 @@
     },
     "plugins/pstack/skills/poteto-mode/SKILL.md": {
       "kind": "policy",
-      "why": "Adds the Platform Adaptation section, whose runtime sentence the generator stamps from RUNTIMES, with its task-tool and todo.md fallback (per task slug when sessions share a checkout, and beside the desktop app's short update_plan list), keeps a skipped playbook step in the todolist as a skip line, the deploy-platform and defect-severity triggers, the trigger that limits a test run to what changed, the focused-fix exception to the architect trigger, the port's principle summaries, the project playbooks paragraph, consultation of an opted-in Brainmaxxing vault before routed work, the improve and empirical-research routing rules, and the closed-review-gate rule that the Codex and Pi mappings point to. Uses the namespaced pstack:poteto-agent name, requires stopping an abandoned agent before replacing it, renders replies as prose, layers technical-writing on top of unslop, points the bot-review trigger at the triage rubric, and honors sheet effort above xhigh.",
+      "why": "Adds the Platform Adaptation section, whose runtime sentence the generator stamps from RUNTIMES, with its task-tool and todo.md fallback (per task slug when sessions share a checkout, and beside the desktop app's short update_plan list), keeps a skipped playbook step in the todolist as a skip line, the deploy-platform and defect-severity triggers, the trigger that limits a test run to what changed, the focused-fix exception to the architect trigger, the port's principle summaries, the project playbooks paragraph, one Brain status check at the start of routed work with consultation of the project's Brainmaxxing records when Brain is enabled, the improve and empirical-research routing rules, and the closed-review-gate rule that the Codex and Pi mappings point to. Uses the namespaced pstack:poteto-agent name, requires stopping an abandoned agent before replacing it, renders replies as prose, layers technical-writing on top of unslop, points the bot-review trigger at the triage rubric, and honors sheet effort above xhigh.",
       "since": "0.9.2",
       "upstream": "not-proposed"
     },
@@ -224,13 +224,13 @@
     },
     "plugins/pstack/skills/recall/SKILL.md": {
       "kind": "policy",
-      "why": "Sweeps the locations the project's standing rules name, including an enabled Brainmaxxing vault, before reporting anything as never recorded, and applies the human-rulings epistemics on top of Claude Code's transcript path.",
+      "why": "Sweeps the locations the project's standing rules name, including the project's Brainmaxxing records when Brain is enabled, before reporting anything as never recorded, and applies the human-rulings epistemics on top of Claude Code's transcript path.",
       "since": "0.9.2",
       "upstream": "not-proposed"
     },
     "plugins/pstack/skills/reflect/SKILL.md": {
       "kind": "port-feature",
-      "why": "Finds and indexes the active transcript to recover compacted turns, answers decision questions after presenting findings, and routes proposed edits to the enabled Brainmaxxing vault or to a writable project or personal skill. Bundled skill copies have their own invocation IDs. The Freehand preamble points to its active-session journal and trusted project skill directory.",
+      "why": "Finds and indexes the active transcript to recover compacted turns, answers decision questions after presenting findings, and routes each proposal to a Brainmaxxing record, saved only after approval when Brain is enabled, or to a writable project or personal skill. Bundled skill copies have their own invocation IDs. The Freehand preamble points to its active-session journal and trusted project skill directory.",
       "since": "0.1.0",
       "upstream": "not-proposed"
     },

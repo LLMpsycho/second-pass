@@ -1,140 +1,243 @@
+// Save, get, list and corrections, as a user of the brain CLI sees them.
 import { expect, test } from "bun:test";
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { createWorkspace, saveArgs, seedRecord, TAGS } from "./brain-harness.mjs";
+import { setup } from "./brain-setup.mjs";
 import { scratch } from "./scratch.mjs";
 
-const cli = fileURLToPath(new URL("../plugins/pstack/skills/brain/scripts/vault.mjs", import.meta.url));
-const hook = fileURLToPath(new URL("../plugins/pstack/skills/brain/scripts/after-claude-edit.mjs", import.meta.url));
+const ID = /^pstack\.brain\.v1\.[0-9a-f]{24}\.(note|decision|principle|plan)\.[a-z0-9-]+\.[0-9a-f]{32}$/;
 
-function vault() {
-  const root = scratch("pstack-brain-");
-  expect(spawnSync("git", ["init", "-q", root]).status).toBe(0);
-  const brain = join(root, "brain");
-  const index = join(brain, "index.md");
-  const run = (command, cwd = root) => spawnSync("node", [cli, command], { cwd, encoding: "utf8" });
-  return { root, brain, index, run };
+async function stored(brain, fields, text) {
+  const result = await brain(saveArgs(fields), { input: text });
+  expect(result.json, result.stdout + result.stderr).toMatchObject({ status: "stored" });
+  expect(result.status).toBe(0);
+  return result.json.id;
 }
 
-test("requires opt-in and repairs flat and nested index entries without touching handwritten text", () => {
-  const { brain, index, run } = vault();
-  expect(run("list").status).toBe(1);
-  expect(existsSync(brain)).toBe(false);
-  mkdirSync(brain);
-  writeFileSync(index, "# My existing vault\n\nCustom entry.\n");
-  expect(run("init").status).toBe(0);
-  writeFileSync(join(brain, "Local note.md"), "# Local\n");
-  mkdirSync(join(brain, "plans"));
-  writeFileSync(join(brain, "plans", "index.md"), "# Plans\n");
-  expect(run("check").status).toBe(1);
-  expect(run("sync").status).toBe(0);
-  const contents = readFileSync(index, "utf8");
-  expect(contents).toStartWith("# My existing vault\n\nCustom entry.\n");
-  expect(contents).toContain("(Local%20note.md)");
-  expect(contents).toContain("(plans/index.md)");
-  expect(run("check").status).toBe(0);
-  expect(run("list", join(brain, "plans")).stdout).toContain("plans/index.md");
-  expect(run("init").status).toBe(0);
-  expect(readFileSync(index, "utf8")).toBe(contents);
-});
+async function topics(brain, ...args) {
+  const result = await brain(["list", ...args]);
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+  return result.json.topics;
+}
 
-test.skipIf(process.platform === "win32")("rejects a symlinked vault or index without touching the target", () => {
-  const outside = scratch("pstack-brain-outside-");
-  const target = join(outside, "index.md");
-  writeFileSync(target, "outside\n");
-  const first = vault();
-  symlinkSync(outside, first.brain);
-  expect(first.run("init").status).toBe(1);
-  const second = vault();
-  mkdirSync(second.brain);
-  symlinkSync(target, second.index);
-  expect(second.run("init").status).toBe(1);
-  expect(readFileSync(target, "utf8")).toBe("outside\n");
+test("an approved text is stored exactly, and a new process reads the same bytes", async () => {
+  const { fixture, bankId, root, brain } = await setup();
+  const text = "\r\n  Décision: run the smoke test ✓\r\n\tsecond line 🧠  \r\n\n";
+  const saved = await brain(
+    saveArgs({ kind: "decision", topic: "release-gate", title: "Release gate", sources: ["tests/opencode-smoke.mjs"] }),
+    { input: text },
+  );
+  expect(saved.status, saved.stdout + saved.stderr).toBe(0);
+  expect(saved.json).toMatchObject({ status: "stored", attempt: 1 });
+  expect(saved.json.id).toMatch(ID);
+  expect(saved.json.id).toContain(".decision.release-gate.");
 
-  const third = vault();
-  expect(third.run("init").status).toBe(0);
-  symlinkSync(outside, join(third.brain, "outside"));
-  symlinkSync(target, join(third.brain, "elsewhere.md"));
-  expect(third.run("list").stdout).not.toMatch(/outside|elsewhere/);
-});
+  const read = await brain(["get", saved.json.id, "--text"]);
+  expect(read.status).toBe(0);
+  expect(read.bytes.equals(Buffer.from(text, "utf8"))).toBe(true);
 
-test("Claude edit hook refreshes only the opt-in vault of the active worktree", () => {
-  const current = vault();
-  const other = vault();
-  const edited = (path) => spawnSync("node", [hook], {
-    input: JSON.stringify({ cwd: current.root, tool_input: { file_path: path } }),
-    encoding: "utf8",
+  const document = fixture.document(bankId, saved.json.id);
+  expect(document.tags).toEqual([...TAGS].sort());
+  expect(document.document_metadata).toEqual({
+    schema: "pstack.brain.v1",
+    category: "decision",
+    title: "Release gate",
+    text_sha256: createHash("sha256").update(text, "utf8").digest("hex"),
+    sources: '["tests/opencode-smoke.mjs"]',
+    provenance: "null",
+    supersedes: "[]",
   });
 
-  expect(edited(join(current.brain, "new.md")).status).toBe(0);
-  expect(existsSync(current.brain)).toBe(false);
-  expect(current.run("init").status).toBe(0);
-  expect(other.run("init").status).toBe(0);
-  writeFileSync(join(current.brain, "decision.md"), "# Decision\n");
-  writeFileSync(join(other.brain, "unrelated.md"), "# Unrelated\n");
-  expect(edited(join(other.brain, "unrelated.md")).status).toBe(0);
-  expect(current.run("check").status).toBe(1);
-  expect(edited("brain/decision.md").status).toBe(0);
-  expect(current.run("check").status).toBe(0);
-  expect(readFileSync(current.index, "utf8")).toContain("(decision.md)");
-  expect(readFileSync(current.index, "utf8")).not.toContain("unrelated");
-  expect(other.run("check").status).toBe(1);
-});
-
-test("inline and fenced marker examples cannot enable the vault or be overwritten", () => {
-  const { root, brain, index, run } = vault();
-  mkdirSync(brain);
-  const text = [
-    "# Examples",
-    "Use `<!-- pstack:brain:start -->` and `<!-- pstack:brain:end -->`.",
-    "```markdown",
-    "<!-- pstack:brain:start -->",
-    "Preserve this example.",
-    "<!-- pstack:brain:end -->",
-    "```",
-    "",
-  ].join("\n");
-  writeFileSync(index, text);
-  writeFileSync(join(brain, "note.md"), "# Note\n");
-  const edit = spawnSync("node", [hook], {
-    input: JSON.stringify({ cwd: root, tool_input: { file_path: "brain/note.md" } }),
+  const record = (await brain(["get", saved.json.id])).json.record;
+  expect(record).toMatchObject({
+    id: saved.json.id, kind: "decision", topic: "release-gate", title: "Release gate", text,
+    sources: ["tests/opencode-smoke.mjs"], supersedes: [], provenance: null,
   });
-  expect(edit.status).toBe(0);
-  expect(readFileSync(index, "utf8")).toBe(text);
-  expect(run("list").status).toBe(1);
-  expect(run("init").status).toBe(0);
-  expect(readFileSync(index, "utf8")).toStartWith(text);
-  expect(run("check").status).toBe(0);
-});
+  expect(existsSync(join(root, "brain"))).toBe(false);
+}, 30_000);
 
-test("ignores inherited Git location overrides when enabling a vault", () => {
-  const current = vault();
-  const other = vault();
-  const result = spawnSync("node", [cli, "init"], {
-    cwd: current.root,
-    env: { ...process.env, GIT_DIR: join(other.root, ".git"), GIT_WORK_TREE: other.root },
-    encoding: "utf8",
+test("a tagged document that is not a verified record is skipped by list and refused by get", async () => {
+  const { fixture, workspace, bankId, root, brain } = await setup();
+  fixture.seed(bankId, { id: "legacy-note-1", text: "An older note outside the namespace.", tags: TAGS, metadata: { title: "Legacy" } });
+  const forged = await seedRecord(fixture, workspace, root, { topic: "forged", title: "Original title", text: "Forged body." }, {
+    mutate: (document) => { document.metadata.title = "Edited after the fact"; },
   });
-  expect(result.status).toBe(0);
-  expect(existsSync(current.index)).toBe(true);
-  expect(existsSync(other.brain)).toBe(false);
-});
+  const swapped = await seedRecord(fixture, workspace, root, { topic: "swapped", title: "Swapped text", text: "Approved body." }, {
+    mutate: (document) => { document.text = "A body nobody approved."; },
+  });
+  const shared = await seedRecord(fixture, workspace, root, { topic: "shared", title: "Shared", text: "Tagged for two projects." }, {
+    mutate: (document) => { document.tags = [...document.tags, "project:other"]; },
+  });
+  const intact = await seedRecord(fixture, workspace, root, { topic: "intact", title: "Intact", text: "Untouched." });
 
-test("concurrent refreshes finish with both notes after an abandoned staging directory", async () => {
-  const { root, brain, index, run } = vault();
-  expect(run("init").status).toBe(0);
-  mkdirSync(join(brain, ".pstack-index-interrupted"));
-  writeFileSync(join(brain, "one.md"), "# One\n");
-  writeFileSync(join(brain, "two.md"), "# Two\n");
-  const refresh = () => new Promise((resolve, reject) => {
-    const child = spawn("node", [cli, "sync"], { cwd: root, stdio: "ignore" });
-    child.once("error", reject);
-    child.once("close", resolve);
-  });
-  expect(await Promise.all([refresh(), refresh()])).toEqual([0, 0]);
-  const contents = readFileSync(index, "utf8");
-  expect(contents).toContain("(one.md)");
-  expect(contents).toContain("(two.md)");
-  expect(run("check").status).toBe(0);
-});
+  const listing = (await brain(["list"])).json;
+  expect(listing).toMatchObject({ status: "ok", complete: true, skipped: 3 });
+  // The swapped text shows only on an exact get: a listing carries no text to check.
+  expect(listing.topics.map((topic) => topic.topic)).toEqual(["intact", "swapped"]);
+  expect((await brain(["get", intact, "--text"])).stdout).toBe("Untouched.");
+
+  const legacy = await brain(["get", "legacy-note-1", "--text"]);
+  expect([legacy.status, legacy.json.status]).toEqual([1, "invalid"]);
+  for (const [id, text] of [[forged, "Forged body."], [swapped, "A body nobody approved."], [shared, "Tagged for two projects."]]) {
+    const refused = await brain(["get", id, "--text"]);
+    expect([refused.status, refused.json.status], id).toEqual([1, "conflict"]);
+    expect(refused.stdout + refused.stderr).not.toContain(text);
+  }
+}, 30_000);
+
+test("two topics with the same title stay separate", async () => {
+  const { brain } = await setup();
+  const first = await stored(brain, { topic: "alpha", title: "Same title" }, "Alpha body.");
+  const second = await stored(brain, { topic: "beta", title: "Same title" }, "Beta body.");
+  const listed = await topics(brain);
+  expect(listed.map((topic) => [topic.topic, topic.revisions, topic.heads.map((head) => head.id)]))
+    .toEqual([["alpha", 1, [first]], ["beta", 1, [second]]]);
+}, 30_000);
+
+test("list filters by kind, by title, and by text through the server's search", async () => {
+  const { fixture, brain } = await setup();
+  await stored(brain, { kind: "note", topic: "packaging", title: "Packaging rules" }, "Run the smoke test before a release.");
+  await stored(brain, { kind: "decision", topic: "database", title: "Database choice" }, "We keep Postgres. Marker: Needle-In-Text.");
+
+  expect((await topics(brain, "--kind", "decision")).map((topic) => topic.topic)).toEqual(["database"]);
+  expect((await topics(brain, "--query", "PACKAGING")).map((topic) => topic.topic)).toEqual(["packaging"]);
+  expect(fixture.count("GET", /[?&]q=packaging/i)).toBeGreaterThan(0);
+  expect((await topics(brain, "--query", "needle-in-text")).map((topic) => topic.topic)).toEqual(["database"]);
+  expect(await topics(brain, "--query", "no-such-words")).toEqual([]);
+  // The server's search also matches document IDs. An ID match alone is not a text match.
+  expect(await topics(brain, "--query", "pstack.brain.v1")).toEqual([]);
+}, 30_000);
+
+test("a search that matches one of two competing heads lists the topic with both heads", async () => {
+  const { fixture, workspace, root, brain } = await setup();
+  const topic = { kind: "decision", topic: "cache", title: "Cache choice" };
+  const first = await seedRecord(fixture, workspace, root, { ...topic, text: "Use Redis. Marker: only-in-the-first." });
+  const second = await seedRecord(fixture, workspace, root, { ...topic, text: "Use Memcached." });
+  expect((await topics(brain))[0].heads).toHaveLength(2);
+
+  // One head alone would make the topic look resolved.
+  const found = await topics(brain, "--query", "only-in-the-first");
+  expect(found.map((listed) => listed.topic)).toEqual(["cache"]);
+  expect(found[0].heads.map((head) => head.id).sort()).toEqual([first, second].sort());
+  expect(await topics(brain, "--query", "no-such-words")).toEqual([]);
+}, 30_000);
+
+test("malformed input is invalid and reaches no server", async () => {
+  const { fixture, brain } = await setup();
+  const valid = { kind: "note", topic: "input", title: "Input" };
+  const cases = [
+    ["an unknown kind", { ...valid, kind: "memo" }, "Body."],
+    ["a topic that is not a key", { ...valid, topic: "Not A Key" }, "Body."],
+    ["a title with two lines", { ...valid, title: "one\ntwo" }, "Body."],
+    ["an empty text", valid, ""],
+    ["a text of white space only", valid, " \r\n\t "],
+    ["an oversized text", valid, "x".repeat(200_001)],
+    ["a text that is not UTF-8", valid, Buffer.from([0x61, 0xff, 0xfe, 0x62])],
+    ["a parent that is not a record ID", { ...valid, supersedes: ["not-a-record"] }, "Body."],
+  ];
+  for (const [name, fields, input] of cases) {
+    const result = await brain(saveArgs(fields), { input });
+    expect([result.status, result.json?.status], name).toEqual([1, "invalid"]);
+  }
+  const listed = await brain(["list", "--kind", "memo"]);
+  expect([listed.status, listed.json.status]).toEqual([1, "invalid"]);
+  expect(fixture.requests).toEqual([]);
+}, 30_000);
+
+test("a bank that does not keep document text is unavailable", async () => {
+  const { fixture, brain } = await setup();
+  const id = await stored(brain, { topic: "text-storage", title: "Text storage" }, "Body.");
+  fixture.switches.nullText = true;
+  const read = await brain(["get", id, "--text"]);
+  expect([read.status, read.json.status]).toEqual([1, "unavailable"]);
+  const saved = await brain(saveArgs({ topic: "text-storage-two", title: "Text storage two" }), { input: "Body two." });
+  expect([saved.status, saved.json.status]).toEqual([1, "unavailable"]);
+}, 30_000);
+
+test("--help exits 0 and an unknown command or option exits 2", async () => {
+  const workspace = createWorkspace({ makeDir: scratch, apiUrl: "http://127.0.0.1:9" });
+  const { brain } = workspace.checkout();
+  const help = await brain(["--help"]);
+  expect(help.status).toBe(0);
+  expect(help.stdout).toContain("save --kind");
+  expect((await brain(["forget"])).status).toBe(2);
+  expect((await brain(["list", "--everything"])).status).toBe(2);
+  expect((await brain([])).status).toBe(2);
+  expect((await brain(["save", "--kind", "note"], { input: "Body." })).status).toBe(2);
+}, 30_000);
+
+test("a correction replaces the head, and a stale or parentless revision is a conflict", async () => {
+  const { fixture, brain } = await setup();
+  const topic = { kind: "decision", topic: "retries", title: "Retry policy" };
+  const first = await stored(brain, topic, "Retry three times.");
+  const second = await stored(brain, { ...topic, supersedes: [first] }, "Retry five times.");
+  const [listed] = await topics(brain);
+  expect(listed).toMatchObject({ kind: "decision", topic: "retries", lineage: "verified", revisions: 2 });
+  expect(listed.heads.map((head) => head.id)).toEqual([second]);
+  expect(listed.heads[0].supersedes).toEqual([first]);
+
+  const posts = fixture.count("POST");
+  const stale = await brain(saveArgs({ ...topic, supersedes: [first] }), { input: "Retry seven times." });
+  expect([stale.status, stale.json.status]).toEqual([1, "conflict"]);
+  expect(stale.json.message).toContain(second);
+  const root = await brain(saveArgs(topic), { input: "Never retry." });
+  expect([root.status, root.json.status]).toEqual([1, "conflict"]);
+  expect(root.json.message).toContain(second);
+
+  const otherTopic = await brain(saveArgs({ ...topic, topic: "timeouts", supersedes: [second] }), { input: "Time out." });
+  expect([otherTopic.status, otherTopic.json.status]).toEqual([1, "invalid"]);
+  const otherKind = await brain(saveArgs({ ...topic, kind: "note", supersedes: [second] }), { input: "A note." });
+  expect([otherKind.status, otherKind.json.status]).toEqual([1, "invalid"]);
+  expect(fixture.count("POST")).toBe(posts);
+  expect((await topics(brain))[0].heads.map((head) => head.id)).toEqual([second]);
+}, 30_000);
+
+test("two concurrent corrections leave two heads until a resolution names both", async () => {
+  const { fixture, bankId, brain } = await setup();
+  const topic = { kind: "principle", topic: "review", title: "Review rule" };
+  const root = await stored(brain, topic, "One reviewer.");
+
+  // Both corrections pass the lineage check before either one lands.
+  fixture.switches.operations = "pending";
+  const racing = ["Two reviewers.", "Three reviewers."].map((text) => brain(saveArgs({ ...topic, supersedes: [root] }), { input: text }));
+  await fixture.waitFor(() => fixture.operations(bankId).filter((operation) => operation.status === "pending").length === 2);
+  fixture.switches.operations = "complete";
+  fixture.release();
+  const landed = await Promise.all(racing);
+  expect(landed.map((result) => result.json.status)).toEqual(["stored", "stored"]);
+  const heads = landed.map((result) => result.json.id).sort();
+
+  let [listed] = await topics(brain);
+  expect(listed.heads.map((head) => head.id).sort()).toEqual(heads);
+  expect(listed).toMatchObject({ lineage: "verified", revisions: 3 });
+
+  const partial = await brain(saveArgs({ ...topic, supersedes: [heads[0]] }), { input: "Four reviewers." });
+  expect([partial.status, partial.json.status]).toEqual([1, "conflict"]);
+  for (const head of heads) expect(partial.json.message).toContain(head);
+
+  const resolved = await stored(brain, { ...topic, supersedes: heads }, "Two reviewers, decided.");
+  [listed] = await topics(brain);
+  expect(listed.heads.map((head) => head.id)).toEqual([resolved]);
+  expect(listed.revisions).toBe(4);
+}, 60_000);
+
+test("a vault that already exists stays byte-identical, and no command creates one", async () => {
+  const { root, brain } = await setup();
+  const vault = join(root, "brain");
+  mkdirSync(vault);
+  const index = "# My vault\n\nHandwritten entry.\n<!-- pstack:brain:start -->\n## Vault notes\n\n- [old](old.md)\n<!-- pstack:brain:end -->\n";
+  writeFileSync(join(vault, "index.md"), index);
+  writeFileSync(join(vault, "old.md"), "# Old note\n");
+
+  expect((await brain(["enable"])).status).toBe(0);
+  const id = await stored(brain, { topic: "vault", title: "Vault" }, "Stored in Hindsight.");
+  expect((await brain(["list"])).status).toBe(0);
+  expect((await brain(["get", id])).status).toBe(0);
+  expect((await brain(["status"])).status).toBe(0);
+
+  expect(readFileSync(join(vault, "index.md"), "utf8")).toBe(index);
+  expect(readdirSync(vault).sort()).toEqual(["index.md", "old.md"]);
+  expect(readFileSync(join(vault, "old.md"), "utf8")).toBe("# Old note\n");
+}, 30_000);
