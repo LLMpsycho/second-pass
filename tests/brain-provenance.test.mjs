@@ -1,7 +1,7 @@
 // Provenance, the branch and commit that a record was saved on: which records carry it, and that
 // it is no part of the identity of a revision, as a user of the brain CLI sees them.
 import { expect, test } from "bun:test";
-import { git, saveArgs, seedRecord } from "./brain-harness.mjs";
+import { brainModule, git, saveArgs, seedRecord } from "./brain-harness.mjs";
 import { outcome, setup, stored } from "./brain-setup.mjs";
 
 test("a plan carries the branch and commit it was written on", async () => {
@@ -88,9 +88,62 @@ test("a plan whose acknowledgement was lost keeps its IDs on another branch and 
   fixture.release();
   const done = await rerun();
   expect(outcome(done), done.stdout).toEqual([0, "stored"]);
-  expect(done.json).toMatchObject({ id: first.json.id, operationId: first.json.operationId, alreadyStored: true });
+  expect(repository("rev-parse", "HEAD")).not.toBe(approvedOn.revision);
+  expect(done.json).toMatchObject({ id: first.json.id, operationId: first.json.operationId, alreadyStored: true, provenance: approvedOn });
   expect(fixture.count("POST")).toBe(1);
   expect(fixture.operations(bankId)).toHaveLength(1);
-  expect(repository("rev-parse", "HEAD")).not.toBe(approvedOn.revision);
   expect((await brain(["get", first.json.id])).json.record.provenance).toEqual(approvedOn);
+}, 30_000);
+
+test("a save that asks for provenance is a conflict when the record is stored without it", async () => {
+  const { fixture, workspace, root, brain } = await setup();
+  const fields = { topic: "evidence", title: "Evidence" };
+  const text = "A finding about code that is not merged.";
+  git(root, workspace.env, "commit", "-q", "--allow-empty", "-m", "initial");
+
+  // Every stored answer says what the record holds.
+  const plain = await stored(brain, fields, text);
+  expect(plain.provenance).toBeNull();
+  expect(await stored(brain, fields, text)).toMatchObject({ id: plain.id, alreadyStored: true, provenance: null });
+
+  const asked = await brain(saveArgs({ ...fields, provenance: true }), { input: text });
+  expect(outcome(asked), asked.stdout).toEqual([1, "conflict"]);
+  for (const part of [plain.id, "without a branch and a commit", "supersedes", "Nothing was saved"]) {
+    expect(asked.json.message).toContain(part);
+  }
+  expect(fixture.count("POST")).toBe(1);
+
+  // The way that the message names: a correction that supersedes the record.
+  const correction = await stored(brain, { ...fields, supersedes: [plain.id], provenance: true }, text);
+  expect(correction.id).not.toBe(plain.id);
+  expect(correction.provenance).toEqual({
+    branch: git(root, workspace.env, "symbolic-ref", "--short", "HEAD"), revision: git(root, workspace.env, "rev-parse", "HEAD"),
+  });
+  // A record that has provenance keeps it, and a save that asks for none is not refused.
+  git(root, workspace.env, "commit", "-q", "--allow-empty", "-m", "second");
+  for (const provenance of [true, false]) {
+    const again = await stored(brain, { ...fields, supersedes: [plain.id], provenance }, text);
+    expect(again, `provenance ${provenance}`).toMatchObject({ id: correction.id, alreadyStored: true, provenance: correction.provenance });
+  }
+  expect(fixture.count("POST")).toBe(2);
+}, 30_000);
+
+test("a save that asks for provenance is a conflict when another save stored the record without it first", async () => {
+  const { fixture, workspace, root } = await setup();
+  const { save } = await brainModule("brain-store.mjs");
+  const context = { directory: root, readEnv: workspace.readEnv, home: workspace.home };
+  const fields = { kind: "note", topic: "raced", title: "Raced", text: "Sent by two processes, one of which asks for provenance." };
+
+  // The other process sends the same revision without provenance just before this retain arrives.
+  // Both carry the same operation ID, so the server keeps the first payload.
+  let other;
+  fixture.onRequest = async ({ method }) => {
+    if (other || method !== "POST") return;
+    other = save(context, fields);
+    await other;
+  };
+  const asked = await save(context, { ...fields, provenance: true }).then((result) => result.status, (error) => error.code);
+  expect(await other).toMatchObject({ status: "stored", provenance: null });
+  expect(asked).toBe("conflict");
+  expect(fixture.operations(workspace.bankId)).toHaveLength(1);
 }, 30_000);
