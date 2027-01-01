@@ -18,6 +18,10 @@ test("a lost acknowledgement is pending, and the same command in a new process f
   expect(outcome(second)).toEqual([0, "stored"]);
   expect(second.json).toMatchObject({ id: first.json.id, operationId: first.json.operationId, attempt: 1, alreadyStored: true });
   expect(fixture.operations(bankId)).toEqual([{ id: first.json.operationId, status: "completed" }]);
+  // The first run asked about attempt 1. The rerun asked about attempts 1 and 2, and no more: a
+  // completed operation accounts for the document, so nothing is left to confirm. The all-zero
+  // ID is the question that the listing of an empty bank asks, and it is not counted.
+  expect(fixture.count("GET", /\/operations\/(?!00000000-)/)).toBe(3);
   expect((await brain(["get", first.json.id, "--text"])).stdout).toBe("Survives a lost reply.");
 }, 30_000);
 
