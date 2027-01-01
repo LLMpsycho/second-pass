@@ -65,7 +65,8 @@ const TOOLS = [
       "in `supersedes` (every current head when the topic has several). Status `stored`: the exact text was read back. " +
       "`pending`: Hindsight has not confirmed yet, so call again with the same input. `failed`: nothing was stored, so " +
       "call again with `attempt` set to `nextAttempt`, and stop when the result names none. `conflict`: the topic " +
-      "changed or the attempt number is too high, so read the message and list the topic again before a new save.",
+      "changed, the attempt number is too high, or the record is stored without the provenance asked for, so read " +
+      "the message and list the topic again before a new save.",
     input: schema({
       kind,
       topic: {
