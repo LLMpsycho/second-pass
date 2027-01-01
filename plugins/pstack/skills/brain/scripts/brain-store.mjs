@@ -307,6 +307,11 @@ export async function save(context, { kind, topic, title, text, sources = [], su
     throw conflict(`Attempt ${attempt} is allowed only after attempt ${attempt - 1} has failed. Run the save again with attempt ${last + 1}.`);
   }
 
+  // What a send carries. A run reaches this line only when the server knows no operation for the
+  // revision, or the last one is dead. So no earlier payload of this revision is stored. The ID,
+  // the text and every approved field are the same on every send. Only the provenance is read at
+  // send time, so a resend after the branch or the commit moved records the later state. A caller
+  // cannot supply the provenance of an earlier send: it could then assert any branch and commit.
   await checkLineage(session, revision);
   const sent = await client.retain({
     id: revision.id,
