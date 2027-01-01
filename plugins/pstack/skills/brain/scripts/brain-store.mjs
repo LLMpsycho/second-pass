@@ -179,7 +179,7 @@ const allowsSend = (state) => state === "unsent" || state === "dead";
 // The state of a revision before a save sends anything. `last` is the last attempt whose
 // operation the server knows, and 0 when it knows none. The document is read after the statuses
 // and in every state: a revision that lands between the two reads is seen, and `readBack` throws
-// `conflict` for other data at the ID whatever the operation says.
+// `conflict` for other data at the ID whatever the operation says. `record` is what it read.
 async function reconcile(client, operationOf, readBack) {
   let last = 0;
   let status = "not_found";
@@ -193,22 +193,24 @@ async function reconcile(client, operationOf, readBack) {
     }
   };
   await scan();
-  const present = await readBack();
+  const record = await readBack();
+  const present = record !== undefined;
   // The statuses and the document are read at two moments. Where the statuses allow a send,
   // another process can send the same save between the two, and a server shows its document
   // while its operation is still pending. A document found there is thus a conclusion about
   // history, and one more scan confirms it: an operation that exists now decides, with the
   // document that was read. Only when that scan finds none did no running operation store it.
   if (present && allowsSend(stateOf(status, false))) await scan();
-  return { last, state: stateOf(status, present) };
+  return { last, state: stateOf(status, present), record };
 }
 
-// Waits for the attempt that this save sent. `observe` gives its state.
+// Waits for the attempt that this save sent. `observe` gives its state, and the record when the
+// document is there.
 async function poll(observe, { signal, budgetMs }) {
   const deadline = Date.now() + budgetMs;
   for (let delay = 250; ; delay = Math.min(delay * 2, 2000)) {
-    const state = await observe();
-    if (state === "landed" || state === "dead" || Date.now() + delay > deadline) return state;
+    const seen = await observe();
+    if (seen.state === "landed" || seen.state === "dead" || Date.now() + delay > deadline) return seen;
     try {
       await sleep(delay, undefined, { signal });
     } catch (error) {
@@ -259,12 +261,21 @@ export async function save(context, { kind, topic, title, text, sources = [], su
   const named = (number) => ({ id: revision.id, ...(number > 0 ? { operationId: operationOf(number), attempt: number } : {}) });
   const pending = (number, message) => ({ status: "pending", ...named(number), message });
   const waiting = (number) => pending(number, "Hindsight has not confirmed the save yet. Run the same command again to learn the result.");
-  // The save result for each state. `replay` is true when this run sent nothing.
+  // The save result for each state. `replay` is true when this run sent nothing, and `record`
+  // is the stored revision.
   const result = {
-    landed: (number, replay) => ({
-      status: "stored", ...named(number), ...(replay ? { alreadyStored: true } : {}),
-      message: replay ? "This revision was already stored." : "The revision is stored, and its exact text was read back.",
-    }),
+    landed: (number, replay, record) => {
+      // A record never changes, and the first save decided what provenance it holds. A call that
+      // asks for a branch and a commit cannot be told `stored` for a record that has none. The
+      // other direction is no refusal: the answer shows the provenance that the record keeps.
+      if (revision.provenance !== null && record.provenance === null) {
+        throw conflict(`The record ${revision.id} is already stored without a branch and a commit, and a record never changes. To attach them, save a correction that supersedes this record. Nothing was saved.`);
+      }
+      return {
+        status: "stored", ...named(number), ...(replay ? { alreadyStored: true } : {}), provenance: record.provenance,
+        message: replay ? "This revision was already stored." : "The revision is stored, and its exact text was read back.",
+      };
+    },
     running: waiting,
     unsent: waiting,
     unconfirmed: (number) => pending(
@@ -280,20 +291,17 @@ export async function save(context, { kind, topic, title, text, sources = [], su
         message: `Hindsight did not store the revision, and the attempt limit of ${MAX_ATTEMPT} is reached. Nothing was stored.`,
       }),
   };
-  // True when the document is the exact revision. Throws `conflict` when it holds other data.
-  const exact = (document) => {
-    if (document === null) return false;
-    recordFromDocument(scope, connection.bankId, revision.id, document);
-    return true;
-  };
+  // The stored revision, or undefined when no document is at its ID. Throws `conflict` when the
+  // document holds other data.
+  const exact = (document) => (document === null ? undefined : recordFromDocument(scope, connection.bankId, revision.id, document));
   const readBack = async () => exact(await client.document(revision.id));
 
   // The state of the revision decides, and the attempt number of the caller only says whether
   // this run may send. So the answer is the same for every attempt number, and an exact revision
   // that is already stored is accepted before any stale-parent check: a retry after a restart
   // succeeds even when a later correction has replaced its parent.
-  const { last, state } = await reconcile(client, operationOf, readBack);
-  if (!allowsSend(state)) return result[state](last, true);
+  const { last, state, record } = await reconcile(client, operationOf, readBack);
+  if (!allowsSend(state)) return result[state](last, true, record);
   if (attempt !== last + 1) {
     if (state === "dead" && attempt <= last) return result.dead(last);
     throw conflict(`Attempt ${attempt} is allowed only after attempt ${attempt - 1} has failed. Run the save again with attempt ${last + 1}.`);
@@ -322,10 +330,11 @@ export async function save(context, { kind, topic, title, text, sources = [], su
       document = await client.document(revision.id);
     } catch (error) {
       if (error.code !== "unavailable") throw error;
-      return "running";
+      return { state: "running" };
     }
-    return stateOf(status, exact(document));
+    const stored = exact(document);
+    return { state: stateOf(status, stored !== undefined), record: stored };
   };
   const settled = await poll(observe, { signal: context.signal, budgetMs: context.pollBudgetMs ?? POLL_BUDGET_MS });
-  return result[settled](attempt, false);
+  return result[settled.state](attempt, false, settled.record);
 }
