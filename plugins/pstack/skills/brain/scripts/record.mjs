@@ -25,8 +25,10 @@ export function parseRecordId(id) {
   return { repoDigest: match[1], kind: match[2], topic: match[3], revisionKey: match[4] };
 }
 
-function provenanceProblem(provenance) {
-  if (provenance === null) return undefined;
+// A plan always names the branch and the commit it was written on. Each of the two may be null,
+// as in a checkout without a commit. A record of another kind may have no provenance at all.
+function provenanceProblem(kind, provenance) {
+  if (provenance === null) return kind === "plan" ? "a plan must have provenance, a branch and a commit" : undefined;
   const { branch, revision } = provenance ?? {};
   const valid = typeof provenance === "object" && Object.keys(provenance).length === 2 &&
     (branch === null || isLine(branch, 255)) && (revision === null || (typeof revision === "string" && COMMIT.test(revision)));
@@ -52,7 +54,7 @@ function payloadProblem(repoDigest, { kind, topic, title, textSha256, sources, p
       return "each superseded ID must name a record of the same project, kind and topic";
     }
   }
-  return provenanceProblem(provenance);
+  return provenanceProblem(kind, provenance);
 }
 
 function textProblem(text) {
