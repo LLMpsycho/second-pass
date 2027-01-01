@@ -46,7 +46,9 @@ export async function startFixture() {
     // documents (seed, remove). It may return "drop" to destroy the socket instead of answering,
     // or { items, total } to replace either field of the answer.
     onList: undefined,
-    // Runs before every request is routed, with { method, path }. It may return "drop".
+    // Runs before every request is routed, with { method, path }. It may return "drop". It may
+    // also return a promise, and the request then waits for it: a test can let another save run
+    // between two requests of the save that it examines.
     onRequest: undefined,
     seed(bankId, { id, text, tags, metadata = null, createdAt }) {
       return store(bank(bankId), { id, text, tags, metadata, createdAt });
@@ -215,7 +217,6 @@ export async function startFixture() {
   }
 
   function route(method, url, body, headers) {
-    if (fixture.onRequest?.({ method, path: url.pathname }) === "drop") return "drop";
     if (switches.redirect) return { status: 307, headers: { location: `${switches.redirect}${url.pathname}${url.search}` }, body: {} };
     if (switches.status) return { status: switches.status, body: { detail: `fixture: rejected ${headers.authorization ?? "no credentials"}` } };
     const match = ROUTE.exec(url.pathname);
@@ -235,7 +236,7 @@ export async function startFixture() {
   const server = createServer((request, response) => {
     const chunks = [];
     request.on("data", (chunk) => chunks.push(chunk));
-    request.on("end", () => {
+    request.on("end", async () => {
       requests.push({ method: request.method, path: request.url, headers: request.headers });
       let body;
       try {
@@ -243,7 +244,9 @@ export async function startFixture() {
       } catch {
         body = undefined;
       }
-      const result = route(request.method, new URL(request.url, fixture.url), body, request.headers);
+      const url = new URL(request.url, fixture.url);
+      const verdict = await fixture.onRequest?.({ method: request.method, path: url.pathname });
+      const result = verdict === "drop" ? "drop" : route(request.method, url, body, request.headers);
       if (result === "drop") return request.socket.destroy();
       response.writeHead(result.status, { "content-type": "application/json", ...result.headers });
       response.end(JSON.stringify(result.body));

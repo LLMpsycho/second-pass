@@ -242,6 +242,46 @@ test("other text at the ID of a revision is a conflict while its operation is st
   expect(await waiting).toBe("conflict");
 }, 60_000);
 
+test("a save that another process sends between the two reads is not taken for a stored record", async () => {
+  const { fixture, workspace, root } = await setup();
+  const { save } = await brainModule("brain-store.mjs");
+  const context = { directory: root, readEnv: workspace.readEnv, home: workspace.home, pollBudgetMs: 0 };
+  // Runs the save of another process at the moment this process reads the document, which is
+  // after it asked about the operations. A real server shows a document while its operation is
+  // still pending, so the document is seeded.
+  const race = async (fields) => {
+    let other;
+    fixture.onRequest = async ({ method, path }) => {
+      if (other || method !== "GET" || !/\/documents\/./.test(path)) return;
+      other = save(context, fields);
+      await other;
+      await seedRecord(fixture, workspace, root, fields);
+    };
+    const first = await save(context, fields);
+    fixture.onRequest = undefined;
+    return [first, await other];
+  };
+
+  fixture.switches.operations = "pending";
+  const fresh = { ...note, topic: "race-first", text: "Saved by two processes at once." };
+  let [first, other] = await race(fresh);
+  expect(other).toMatchObject({ status: "pending", attempt: 1 });
+  expect(first).toMatchObject({ status: "pending", id: other.id, operationId: other.operationId, attempt: 1 });
+
+  // The same between two processes that both retry after a failed attempt.
+  const retried = { ...note, topic: "race-retry", text: "Retried by two processes at once." };
+  fixture.switches.operations = "fail";
+  expect(await save(context, retried)).toMatchObject({ status: "failed", nextAttempt: 2 });
+  fixture.switches.operations = "pending";
+  [first, other] = await race({ ...retried, attempt: 2 });
+  expect(other).toMatchObject({ status: "pending", attempt: 2 });
+  expect(first).toMatchObject({ status: "pending", id: other.id, operationId: other.operationId, attempt: 2 });
+  expect(fixture.count("POST")).toBe(3);
+
+  fixture.release();
+  for (const fields of [fresh, retried]) expect(await save(context, fields)).toMatchObject({ status: "stored", alreadyStored: true });
+}, 30_000);
+
 test("a document that cannot be read while a save waits does not end the save", async () => {
   const { fixture, workspace, root } = await setup();
   const { save } = await brainModule("brain-store.mjs");
