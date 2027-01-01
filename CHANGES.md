@@ -2,6 +2,10 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. A pull request adds a `changes/<slug>.md` fragment instead of editing it, and `bun tools/release.mjs fold` writes the fragments into the next entry. The Cursor-to-Claude rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 2.5.0 - Brainmaxxing records in Hindsight
+
+[Brainmaxxing](README.md#brainmaxxing) now saves each note, decision, principle, and plan as an immutable record in your self-hosted Hindsight bank, in place of Markdown files under `brain/`. The vault lived in one worktree and needed a generated index and edit hooks to stay current. A record is scoped to the repository, so every enabled checkout and linked worktree reads the same records, and a correction is a new revision that supersedes the current one. pstack saves a record only when you ask it to save that exact text or approve the text it proposes, and when it cannot save it reports that and writes no file. OpenCode reads and saves through native tools with separate read and write permissions, and other runtimes run the [brain CLI](plugins/pstack/skills/brain/scripts/brain.mjs). pstack does not read or migrate an existing `brain/` vault, and it leaves those files untouched. To use the new store, set up the Hindsight configuration that the README describes, then ask pstack to enable the brain for this project in each checkout.
+
 ## 2.4.0 - Brainmaxxing project memory
 
 Enable [Brainmaxxing](README.md#brainmaxxing) to keep verified project decisions and gotchas in a Markdown vault. `/reflect` can propose notes, `/recall` reads relevant notes, `/ruminate` reviews scoped session history, and `/meditate` audits the vault. `/brain-plan` and `/brain-review` use the vault to plan or review work. Poteto mode consults the vault once the project enables it.
