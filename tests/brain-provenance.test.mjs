@@ -12,6 +12,28 @@ test("a plan carries the branch and commit it was written on", async () => {
   expect(typeof provenance.branch).toBe("string");
 }, 30_000);
 
+test("a plan without provenance is no record, whether it is new or stored", async () => {
+  const { fixture, workspace, root, brain } = await setup();
+  const plan = { kind: "plan", title: "Cutover plan", text: "Step one.\n" };
+  const seed = (fields, mutate) => seedRecord(fixture, workspace, root, { ...plan, ...fields }, { mutate });
+  // A checkout without a commit and on no branch still gives the two fields, each of them null.
+  const unborn = await seed({ topic: "unborn", provenance: { branch: null, revision: null } });
+  const bare = await seed({ topic: "bare", provenance: { branch: "main", revision: "a".repeat(40) } }, (document) => {
+    document.metadata.provenance = "null";
+  });
+
+  const listing = (await brain(["list"])).json;
+  expect(listing).toMatchObject({ status: "ok", complete: true, skipped: 1 });
+  expect(listing.topics.map((topic) => topic.topic)).toEqual(["unborn"]);
+  expect(outcome(await brain(["get", bare]))).toEqual([1, "conflict"]);
+  expect((await brain(["get", unborn])).json.record.provenance).toEqual({ branch: null, revision: null });
+
+  // The same check refuses a new plan, and any other kind may still have no provenance.
+  const built = (fields) => seed(fields).then(() => "built", (error) => error.code);
+  expect(await built({ topic: "new", provenance: null })).toBe("invalid");
+  expect(await built({ topic: "new", kind: "decision", provenance: null })).toBe("built");
+}, 30_000);
+
 test("the provenance of a stored record is outside its ID, and every field the user supplied is inside", async () => {
   const { fixture, workspace, root, brain } = await setup();
   const fields = { title: "Original", text: "Approved body.", sources: ["docs/plan.md"] };
