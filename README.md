@@ -50,24 +50,30 @@ A linked worktree that Git registered with `git worktree add` uses the setting o
 
 ### Turn Brainmaxxing off
 
-Ask pstack to **turn the brain off for this project**, or to turn it off by default. pstack runs the [brain CLI](plugins/pstack/skills/brain/scripts/brain.mjs), which you can also run yourself as `node <path to brain.mjs> <command>`.
+Ask pstack to **turn the brain off for this checkout**, or to turn it off by default. pstack runs the [brain CLI](plugins/pstack/skills/brain/scripts/brain.mjs), which you can also run yourself as `node <path to brain.mjs> <command>`.
 
 | Command | Effect |
 | --- | --- |
-| `disable` | Turns Brainmaxxing off for this checkout. |
+| `disable` | Turns Brainmaxxing off for this checkout and its linked worktrees. Another clone, or this one after you move or rename it, follows the default. |
 | `enable` | Turns it on for this checkout, and binds the checkout to its current repository. If `origin` changes later, pstack refuses to read or save until you run `enable` again. |
 | `disable --default` | Turns it off for every checkout where you did not run `enable`. |
 | `enable --default` | Turns it on again for every checkout where you did not run `disable`. |
 
-While Brainmaxxing is off, pstack sends nothing to the bank, and your records stay there. Your choices are files under `${XDG_CONFIG_HOME:-~/.config}/pstack/`, outside every checkout, so a repository cannot change them. Brainmaxxing also stays off when Hindsight is not configured, or when its `disabled` or `optInOnly` setting is on.
+While Brainmaxxing is off, pstack sends nothing to the bank, and your records stay there. Your choices are files under `${XDG_CONFIG_HOME:-~/.config}/pstack/`, outside every checkout, so a repository cannot change them. Each command prints the file it wrote. If you set `XDG_CONFIG_HOME`, set it to the same value for your terminal and your agent, or the agent does not see your choice. Brainmaxxing also stays off when Hindsight is not configured, or when its `disabled` or `optInOnly` setting is on.
 
 ### Requirements and scope
 
-Brainmaxxing needs Git 2.36 or later, Node, and the Hindsight configuration from step 1. Leave Hindsight's operation retention at its default, which keeps every operation record: pstack reads those records to decide whether a retry of a save may send. A token is optional. pstack takes it from `apiToken`, then from the variable that `apiTokenEnv` names, then from `HINDSIGHT_API_TOKEN`. pstack honors Hindsight's `disabled` and `writeTools: false` settings. It refuses a configuration that it cannot resolve: dynamic bank routing, an opt-in policy, custom auth headers or commands, and per-harness, per-path, or per-bank overrides of the connection or the access. When Brainmaxxing cannot read or save, pstack reports that and continues the task. It never writes a file in place of a record. `/ruminate` reports when it cannot verify the runtime's session history.
+Brainmaxxing needs Git 2.36 or later, Node, and the Hindsight configuration from step 1. Leave Hindsight's operation retention at its default, which keeps every operation record: pstack reads those records to decide whether a retry of a save may send. A token is optional. pstack takes it from `apiToken`, then from the variable that `apiTokenEnv` names, then from `HINDSIGHT_API_TOKEN`. pstack honors Hindsight's `disabled` and `writeTools: false` settings. It refuses a configuration that it cannot resolve: dynamic bank routing, an opt-in policy, custom auth headers or commands, and per-harness, per-path, or per-bank overrides of the connection or the access. When you ask for a record and Brainmaxxing cannot read or save it, pstack reports that and continues the task. It never writes a file in place of a record. `/ruminate` reports when it cannot verify the runtime's session history.
 
 Three tags scope a project's records inside the bank: `project:<name>`, `repo:<host>/<owner>/<name>`, and `pstack:brain`. The tags limit what Brainmaxxing reads. They are not access control. Hindsight's global recall, its generated pages, and anyone with direct access to the bank can still reach a record.
 
-On OpenCode, pstack reads and saves through native tools with separate permissions, `pstack_brain_read` and `pstack_brain_write`. After a denial it stops, and it does not use the command line in place of the tool. On other runtimes, pstack runs the [brain CLI](plugins/pstack/skills/brain/scripts/brain.mjs) with Node.
+On OpenCode, pstack reads and saves through native tools with separate permissions, `pstack_brain_read` and `pstack_brain_write`. OpenCode's default agent allows both without asking, so only pstack's instructions make the agent wait for your approval before a save. To make OpenCode ask you as well, add this to `opencode.json`:
+
+```json
+{ "permissions": [{ "action": "pstack_brain_write", "resource": "*", "effect": "ask" }] }
+```
+
+After a denial pstack stops, and it does not use the command line in place of the tool. On other runtimes, pstack runs the [brain CLI](plugins/pstack/skills/brain/scripts/brain.mjs) with Node.
 
 pstack no longer reads or writes a `brain/` directory. A vault from an earlier release stays as it is, and this release does not import it.
 

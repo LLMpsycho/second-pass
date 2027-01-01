@@ -46,10 +46,7 @@ async function readText() {
   }
 }
 
-function changeDefault(context, enabled) {
-  setDefault(context, enabled);
-  return { status: "ok", default: enabled ? "on" : "off" };
-}
+const changeDefault = (context, enabled) => ({ status: "ok", default: enabled ? "on" : "off", ...setDefault(context, enabled) });
 
 const COMMANDS = {
   status: { options: {}, positionals: 0, run: (context) => status(context) },

@@ -37,7 +37,7 @@ Brain is on by default in a checkout whose `origin` names one GitHub repository,
 
 Turning Brain off or on is the operator's decision. Run `disable` or `enable` only when the user asks for that. Add `--default` only when the user asks for every project. The commands write files under `${XDG_CONFIG_HOME:-~/.config}/pstack/`. Never edit those files or the Hindsight configuration yourself.
 
-- `disable` turns Brain off for this checkout. The records stay in the bank.
+- `disable` turns Brain off for this checkout and its linked worktrees, not for another clone. The records stay in the bank. Report the `settings` path that it prints.
 - `enable` turns Brain on for this checkout, also when the default is off, and binds it to the repository that `origin` names. If `origin` changes later, every call answers `denied` until the operator runs `enable` again.
 - `disable --default` turns Brain off in every checkout where the operator did not run `enable`. `enable --default` turns it on again in every checkout where the operator did not run `disable`. Both run in any directory.
 - When `origin` does not name one GitHub repository, Brain is off, and `enable` answers `invalid`. Ask the user for the repository name, then run `enable --repo <repo>`, for example `enable --repo github.com/owner/name`.

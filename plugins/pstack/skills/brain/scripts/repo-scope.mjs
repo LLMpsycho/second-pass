@@ -5,7 +5,7 @@
 // or write. The raw origin URL never leaves this module: it can hold credentials.
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { denied, disabled, invalid, unavailable } from "./brain-error.mjs";
 
@@ -161,8 +161,10 @@ const defaultPath = (operator) => join(settingsDirectory(operator), "brain-defau
 
 // One settings file per checkout, named by a digest of the checkout root. The directory is not
 // named `brain`, so nothing named `brain/` appears anywhere.
-function settingsPath(operator, { root, worktree }) {
-  const path = join(settingsDirectory(operator), "brain-checkouts", `${sha256(`${NAMESPACE}\n${root}`).slice(0, 32)}.json`);
+const settingsPath = (operator, { root }) =>
+  join(settingsDirectory(operator), "brain-checkouts", `${sha256(`${NAMESPACE}\n${root}`).slice(0, 32)}.json`);
+
+function outsideCheckout(path, { root, worktree }) {
   const target = realTarget(path);
   if (isInside(root, target) || isInside(worktree, target)) {
     throw denied("The Brain settings path is inside the checkout. Workspace content cannot change the Brain settings.");
@@ -170,13 +172,23 @@ function settingsPath(operator, { root, worktree }) {
   return path;
 }
 
+// True only when nothing is at the path and its nearest existing ancestor is a directory. A broken
+// link, or a file where a directory belongs, can hide a choice of off, so it does not count.
+function isAbsent(path) {
+  if (lstatSync(path, { throwIfNoEntry: false })) return false;
+  for (let current = dirname(path); ; current = dirname(current)) {
+    if (lstatSync(current, { throwIfNoEntry: false })) return statSync(current).isDirectory();
+    if (dirname(current) === current) return false;
+  }
+}
+
 // The setting of one checkout, or the default when `root` is undefined. The result is undefined
 // when the operator made no choice. A file that Brain cannot read in full, or that names another
 // root, gives no permission: it may hold a choice of off.
 function readSetting(path, root) {
   try {
-    const info = statSync(path, { throwIfNoEntry: false });
-    if (!info) return undefined;
+    if (isAbsent(path)) return undefined;
+    const info = statSync(path);
     if (!info.isFile() || info.size > MAX_SETTINGS_BYTES) throw new Error("not a regular file under 1 MiB");
     const setting = JSON.parse(readFileSync(path, "utf8"));
     if (!isObject(setting) || setting.schemaVersion !== 1) throw new Error("unknown schema");
@@ -227,13 +239,14 @@ function scopeOf({ root, worktree }, repo, enabledBy) {
 export function resolveScope({ directory, readEnv, home }) {
   const checkout = locate(directory, readEnv);
   const { root, commonDir } = checkout;
-  const entry = readSetting(settingsPath({ readEnv, home }, checkout), root);
+  const operator = { readEnv, home };
+  const entry = readSetting(outsideCheckout(settingsPath(operator, checkout), checkout), root);
   if (entry?.enabled === false) {
     throw disabled("The operator turned Brain off for this checkout. The brain CLI command enable turns it on.");
   }
   const origin = readOrigin(commonDir, readEnv);
   if (entry === undefined) {
-    const fallback = readSetting(defaultPath({ readEnv, home }));
+    const fallback = readSetting(outsideCheckout(defaultPath(operator), checkout));
     if (fallback && fallback.enabled !== true) {
       throw disabled("The operator turned Brain off by default. The brain CLI command enable turns it on for this checkout.");
     }
@@ -256,7 +269,7 @@ export function resolveScope({ directory, readEnv, home }) {
 export function enableScope({ directory, readEnv, home, repo }) {
   const checkout = locate(directory, readEnv);
   const { root, commonDir } = checkout;
-  const path = settingsPath({ readEnv, home }, checkout);
+  const path = outsideCheckout(settingsPath({ readEnv, home }, checkout), checkout);
   const origin = readOrigin(commonDir, readEnv);
   let entry;
   if (origin.repo) {
@@ -280,13 +293,16 @@ export function enableScope({ directory, readEnv, home, repo }) {
 export function disableScope({ directory, readEnv, home }) {
   const checkout = locate(directory, readEnv);
   const { root } = checkout;
-  writeSetting(settingsPath({ readEnv, home }, checkout), { schemaVersion: 1, root, enabled: false });
-  return { root };
+  const settings = outsideCheckout(settingsPath({ readEnv, home }, checkout), checkout);
+  writeSetting(settings, { schemaVersion: 1, root, enabled: false });
+  return { root, settings };
 }
 
 // Sets what applies to every checkout where the operator made no choice.
-export function setDefault(operator, enabled) {
-  writeSetting(defaultPath(operator), { schemaVersion: 1, enabled });
+export function setDefault({ readEnv, home }, enabled) {
+  const settings = defaultPath({ readEnv, home });
+  writeSetting(settings, { schemaVersion: 1, enabled });
+  return { settings };
 }
 
 export function readProvenance({ directory, readEnv }) {
