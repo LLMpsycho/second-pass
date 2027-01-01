@@ -173,6 +173,8 @@ const ATTEMPT_STATES = {
   not_found: ["landed", "unsent"],
 };
 const stateOf = (status, present) => ATTEMPT_STATES[status][present ? 0 : 1];
+// A run may send only in these two states: nothing is stored, and no operation can still store.
+const allowsSend = (state) => state === "unsent" || state === "dead";
 
 // The state of a revision before a save sends anything. `last` is the last attempt whose
 // operation the server knows, and 0 when it knows none. The document is read after the statuses
@@ -181,13 +183,24 @@ const stateOf = (status, present) => ATTEMPT_STATES[status][present ? 0 : 1];
 async function reconcile(client, operationOf, readBack) {
   let last = 0;
   let status = "not_found";
-  for (let attempt = 1; attempt <= MAX_ATTEMPT; attempt++) {
-    const next = await client.operation(operationOf(attempt));
-    if (next === "not_found") break;
-    last = attempt;
-    status = next;
-  }
-  return { last, state: stateOf(status, await readBack()) };
+  // Moves `last` forward to the last attempt that the server knows.
+  const scan = async () => {
+    for (let attempt = last + 1; attempt <= MAX_ATTEMPT; attempt++) {
+      const next = await client.operation(operationOf(attempt));
+      if (next === "not_found") return;
+      last = attempt;
+      status = next;
+    }
+  };
+  await scan();
+  const present = await readBack();
+  // The statuses and the document are read at two moments. Where the statuses allow a send,
+  // another process can send the same save between the two, and a server shows its document
+  // while its operation is still pending. A document found there is thus a conclusion about
+  // history, and one more scan confirms it: an operation that exists now decides, with the
+  // document that was read. Only when that scan finds none did no running operation store it.
+  if (present && allowsSend(stateOf(status, false))) await scan();
+  return { last, state: stateOf(status, present) };
 }
 
 // Waits for the attempt that this save sent. `observe` gives its state.
@@ -280,7 +293,7 @@ export async function save(context, { kind, topic, title, text, sources = [], su
   // that is already stored is accepted before any stale-parent check: a retry after a restart
   // succeeds even when a later correction has replaced its parent.
   const { last, state } = await reconcile(client, operationOf, readBack);
-  if (state !== "unsent" && state !== "dead") return result[state](last, true);
+  if (!allowsSend(state)) return result[state](last, true);
   if (attempt !== last + 1) {
     if (state === "dead" && attempt <= last) return result.dead(last);
     throw conflict(`Attempt ${attempt} is allowed only after attempt ${attempt - 1} has failed. Run the save again with attempt ${last + 1}.`);
